@@ -1,0 +1,16 @@
+# Copyright (C) 2026 Intel Corporation
+# SPDX-License-Identifier: BSD-3-Clause
+#
+# macos/.gitignore
+# Ignores generated Flutter and Xcode files.
+#
+# 2026 December 07
+# Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
+
+# Flutter-related
+**/Flutter/ephemeral/
+**/Pods/
+
+# Xcode-related
+**/dgph
+**/xcuserdata/

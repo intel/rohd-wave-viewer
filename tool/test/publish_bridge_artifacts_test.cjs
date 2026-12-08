@@ -124,6 +124,39 @@ test('creates the versioned release and uploads the exact verified bundle', asyn
   assert.deepEqual(JSON.parse(uploads[1].data), f.manifest);
 });
 
+test('publishes the matching native archive alongside the web release', async (t) => {
+  const f = await fixture(t);
+  const filename = 'dart_wellen-0.1.2-native.tar.gz';
+  const checksum = createHash('sha256').update(f.archive).digest('hex');
+  const nativeManifest = {
+    ...f.manifest,
+    archive_url: f.manifest.archive_url.replace('-web.tar.gz', '-native.tar.gz'),
+    files: {
+      'native/linux-x64/libwellen_bridge.so': checksum,
+      'native/macos-arm64/libwellen_bridge.dylib': checksum,
+      'native/macos-x64/libwellen_bridge.dylib': checksum,
+    },
+  };
+  await fs.writeFile(path.join(f.options.artifactDirectory, 'build', filename), f.archive);
+  await fs.writeFile(
+    path.join(f.options.artifactDirectory, 'packages/dart_wellen/tool/native_artifacts.build.json'),
+    JSON.stringify(nativeManifest),
+  );
+  await publish({ ...f.options, kind: 'native' });
+  assert.deepEqual(
+    f.calls.filter(([name]) => name === 'upload').map(([, options]) => options.name),
+    [filename, `${filename}.json`],
+  );
+  nativeManifest.files['native/linux-x64/libwellen_bridge.so'] = 'bad';
+  await fs.writeFile(
+    path.join(f.options.artifactDirectory, 'packages/dart_wellen/tool/native_artifacts.build.json'),
+    JSON.stringify(nativeManifest),
+  );
+  f.calls.length = 0;
+  await assert.rejects(publish({ ...f.options, kind: 'native' }), /invalid version, profile, or checksums/);
+  assert.deepEqual(f.calls, []);
+});
+
 test('extracts a release location only when it belongs to the publishing repository', async (t) => {
   const f = await fixture(t);
   assert.deepEqual(

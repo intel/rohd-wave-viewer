@@ -1,0 +1,13 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// BridgeArch.xcconfig
+// Selects the native bridge architecture for the host.
+//
+// 2026 December 07
+// Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
+
+BRIDGE_ARCH_arm64 = arm64
+BRIDGE_ARCH_arm64e = arm64
+BRIDGE_ARCH_x86_64 = x86_64
+ARCHS = $(BRIDGE_ARCH_$(HOST_ARCH))

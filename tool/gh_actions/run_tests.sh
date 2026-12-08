@@ -19,12 +19,14 @@ export PATH="$HOME/flutter/bin:/usr/local/flutter/bin:$PATH"
 bash scripts/verify_flutter_version.sh
 bash tool/gh_actions/test_web_build_invalidation.sh
 
-flutter_bin="$(readlink -f "$(command -v flutter)")"
+flutter_bin="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$(command -v flutter)")"
 dart_bin="$(dirname "$flutter_bin")/dart"
 
-make rust-native
+"${MAKE:-make}" rust-native
 
-export LD_LIBRARY_PATH="$PWD/build/native_assets/linux:$PWD/rust/wellen_bridge/target/release:${LD_LIBRARY_PATH:-}"
+if [[ "$(uname -s)" == Linux ]]; then
+  export LD_LIBRARY_PATH="$PWD/build/native_assets/linux:$PWD/rust/wellen_bridge/target/release:${LD_LIBRARY_PATH:-}"
+fi
 
 flutter test "$@"
 

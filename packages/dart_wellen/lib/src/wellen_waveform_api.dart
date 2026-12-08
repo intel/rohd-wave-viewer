@@ -48,7 +48,7 @@ class WellenSignalWaveformApi extends SignalWaveformApi {
   static Future<void> init() async {
     if (!_initialized) {
       // On web, pass an ExternalLibrary to skip WASM loading (already done via wasm_bindgen).
-      // On native, returns null to let flutter_rust_bridge load the library normally.
+      // On native, prefer a development library and otherwise use the default loader.
       await RustLib.init(externalLibrary: createPreloadedExternalLibrary());
       _initialized = true;
     }

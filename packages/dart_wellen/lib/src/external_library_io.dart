@@ -15,7 +15,7 @@ import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-/// On native platforms, locate libwellen_bridge.so relative to the project root.
+/// On native platforms, locate a bundled or development bridge.
 ///
 /// The codegen config (`flutter_rust_bridge.yaml`) uses paths relative to the
 /// `packages/dart_wellen/` directory, but the runtime loader resolves
@@ -25,11 +25,29 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 /// app instead runs from its parent directory, with the viewer below
 /// `rohd-wave-viewer/`.
 ///
-/// Returns an [ExternalLibrary] when the native lib is found at a known
-/// relative location, or `null` to fall back to the default loader.
+/// Returns an [ExternalLibrary] when the native lib is found in a macOS app
+/// bundle or at a known relative location, or `null` for the default loader.
 ExternalLibrary? createPreloadedExternalLibrary() {
-  const lib = 'libwellen_bridge.so';
+  final explicitLibrary = Platform.environment['DART_WELLEN_LIBRARY'];
+  if (explicitLibrary != null && explicitLibrary.isNotEmpty) {
+    return ExternalLibrary.open(explicitLibrary);
+  }
+  final String lib;
+  if (Platform.isMacOS) {
+    lib = 'libwellen_bridge.dylib';
+  } else if (Platform.isLinux) {
+    lib = 'libwellen_bridge.so';
+  } else {
+    return null;
+  }
   final candidates = [
+    if (Platform.isMacOS)
+      File(
+        '${File(Platform.resolvedExecutable).parent.parent.path}'
+        '/Frameworks/$lib',
+      ),
+    if (Platform.isLinux)
+      File('${File(Platform.resolvedExecutable).parent.path}/lib/$lib'),
     // Standalone rohd-wave-viewer project root.
     File('rust/wellen_bridge/target/release/$lib'),
     // rohd_devtools_extension project root with an embedded wave viewer.

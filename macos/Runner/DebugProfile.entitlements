@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Copyright (C) 2026 Intel Corporation
+SPDX-License-Identifier: BSD-3-Clause
+
+DebugProfile.entitlements
+macOS debug and profile entitlements.
+
+2026 December 07
+Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
+-->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.allow-jit</key>
+	<true/>
+	<key>com.apple.security.network.server</key>
+	<true/>
+</dict>
+</plist>

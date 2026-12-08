@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Update the VS Code extension's `minimatch` override to 11.0.8.
+- Add macOS desktop builds, a bundled native bridge, and Apple Silicon and Intel CI coverage.
+
 ## 0.1.3
 
 - Update the VS Code extension packaging toolchain to VSCE 4.1.0 and override `minimatch` to 11.0.5 to address a denial-of-service vulnerability.

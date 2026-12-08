@@ -2,7 +2,7 @@
   "name": "rohd-wave-viewer",
   "displayName": "ROHD Wave Viewer",
   "description": "Interactive waveform viewer for VCD, FST, and GHW files — pan, zoom, search signals, place markers, and cross-probe to source in VS Code.",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "publisher": "intel-corporation",
   "license": "BSD-3-Clause",
   "repository": {
@@ -155,6 +155,6 @@
     "typescript": "^5.8.0"
   },
   "overrides": {
-    "minimatch": "11.0.5"
+    "minimatch": "11.0.8"
   }
 }

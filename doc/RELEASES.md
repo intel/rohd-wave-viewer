@@ -103,9 +103,10 @@ The exact `flutter_rust_bridge` constraint intentionally matches the generated
 Dart/Rust bridge version. Preparation narrowly recognizes Pub's corresponding
 single-version warning; any additional publication warning still fails.
 
-Publishing `dart_wellen` distributes its Dart API, generated bindings, and
-matching JavaScript/WebAssembly runtime under `web/pkg`, including license
-notices. Native applications must additionally stage the matching native library.
+Publishing `dart_wellen` distributes its Dart API, generated bindings, matching
+JavaScript/WebAssembly runtime under `web/pkg`, and prebuilt Linux x64 and
+macOS arm64/x64 libraries, including license notices. Native applications stage
+the appropriate matching library using the package's `native_artifacts.py`.
 Hosts that embed
 `EmbeddedWaveViewer` with their own `SignalWaveformApi` do not initialize the
 Wellen bridge.
@@ -117,7 +118,7 @@ After producing a validated bridge release set, prepare its consumer package:
 
 ```bash
 make consumer-artifacts \
-   BRIDGE_RELEASE_URL=https://github.com/intel/rohd-wave-viewer/releases/download/dart-wellen-0.1.3/dart_wellen-0.1.3-web.tar.gz
+   BRIDGE_RELEASE_URL=https://github.com/intel/rohd-wave-viewer/releases/download/dart-wellen-0.1.4/dart_wellen-0.1.4-web.tar.gz
 ```
 
 Use the selected package's version in the URL; it is not the bridge version.
@@ -172,6 +173,36 @@ release. The publication job is the only job given `contents: write`. It
 never moves an existing tag or replaces an asset with different bytes.
 Neither General nor Release Checks publishes to pub.dev.
 
+Release Checks builds both macOS libraries on their native runners and the
+Linux x64 library on Ubuntu 22.04 (glibc 2.35). Each runner checks the actual bridge
+content hash against its generated bindings and records the source commit.
+Preparation verifies those records, packages the native binaries and their
+checksums, and includes them in the Pub dry run. The same release job publishes
+a separate immutable `dart_wellen-<version>-native.tar.gz` and JSON sidecar,
+without changing the existing web bundle inventory.
+
+For local release preparation, provide the same three runner-validated
+collections in `build/native-collection` (or set `DART_WELLEN_NATIVE_INPUTS`).
+On macOS, set `MAKE=gmake` when invoking `tool/prepare_release.sh`.
+Collect each library on its matching host with:
+
+```bash
+python3 packages/dart_wellen/tool/native_artifacts.py collect \
+  --platform <linux-x64|macos-arm64|macos-x64> \
+  --binary <native-library> --output <collection-directory>
+```
+
+All three collections must come from the release source commit. A hosted
+package verifies the included native files offline. Git consumers stage the
+same files from the versioned native archive. The Git release bundles must be
+published before the Pub package.
+
+To publish the tested files, check out the release commit and install its
+versioned web and native bundles into `packages/dart_wellen` using the two
+package installers. Run `dart pub publish --dry-run` there, verify that both
+metadata files and all three native libraries appear, then publish from that
+same prepared checkout. Do not rebuild either bundle for Pub publication.
+
 The immutable release URL is verified against the repository only when
 `publish_bundle` is enabled. General CI and non-publishing Release Checks can
 therefore validate fork or feature branches whose checked-in release contract
@@ -216,7 +247,7 @@ matching versioned bridge release:
 
    ```bash
    python3 packages/dart_wellen/tool/bridge_artifacts.py prepare \
-       --release-url https://github.com/intel/rohd-wave-viewer/releases/download/dart-wellen-0.1.3/dart_wellen-0.1.3-web.tar.gz
+       --release-url https://github.com/intel/rohd-wave-viewer/releases/download/dart-wellen-0.1.4/dart_wellen-0.1.4-web.tar.gz
    ```
 
 2. Review, sign, commit, and push the installer, manifest, packaging rules,

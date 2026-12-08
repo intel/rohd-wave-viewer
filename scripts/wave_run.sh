@@ -23,7 +23,7 @@ Usage: scripts/wave_run.sh <run-mode>
 
 Dependency sources are selected separately with scripts/wave_dev_mode.sh.
 This command runs using the currently generated dependency configuration.
-Run modes: web-debug, web-release, linux-debug, linux-release
+Run modes: web-debug, web-release, linux-debug, linux-release, macos-debug, macos-release
 USAGE
 }
 
@@ -54,6 +54,18 @@ case "$run_mode" in
   linux-release)
     make rust-native
     LD_LIBRARY_PATH="$PWD/build/native_assets/linux:$PWD/rust/wellen_bridge/target/release:${LD_LIBRARY_PATH:-}" flutter run -d linux --release
+    ;;
+  macos-debug|macos-release)
+    if [[ "$(uname -s)" != Darwin ]]; then
+      echo "error: macOS applications must be run on macOS." >&2
+      exit 1
+    fi
+    "${MAKE:-gmake}" rust-native
+    if [[ "$run_mode" == macos-release ]]; then
+      flutter run -d macos --release --target lib/main.dart
+    else
+      flutter run -d macos --debug --target lib/main.dart
+    fi
     ;;
   *) usage >&2; exit 2 ;;
 esac

@@ -76,6 +76,9 @@ make wasm
 # Build the native Wellen library used by desktop tests and applications.
 make rust-native
 
+# Build the Wellen library on macOS (requires GNU Make 4.3 or later).
+gmake macos-bridge
+
 # Build Flutter web artifacts.
 make web-debug
 make web-release
@@ -84,6 +87,14 @@ make web-release
 make linux-debug
 make linux-release
 
+# Build Flutter macOS artifacts (requires GNU Make 4.3 or later).
+gmake macos-debug
+gmake macos-release
+
+# Verify a relocated macOS app and its bundled native bridge.
+python3 tool/gh_actions/test_macos_bundle.py \
+  build/macos/Build/Products/Release/rohd_wave_viewer.app
+
 # Build a VS Code extension package.
 make extension
 make vsix
@@ -91,6 +102,10 @@ make vsix
 # Build the versioned slim extension archive (`extension` alias).
 make package
 ```
+
+The macOS bundle smoke test loads VCD, FST, and GHW fixtures from a relocated
+copy and checks that removing the bundled bridge causes an explicit failure.
+CI runs it for both debug and release builds on Apple Silicon and Intel.
 
 `vscode-extension/` is the sole extension source tree. `make extension`
 compiles its TypeScript host, builds the Flutter web application, and stages
@@ -119,6 +134,8 @@ bash scripts/wave_run.sh web-debug
 bash scripts/wave_run.sh web-release
 bash scripts/wave_run.sh linux-debug
 bash scripts/wave_run.sh linux-release
+bash scripts/wave_run.sh macos-debug
+bash scripts/wave_run.sh macos-release
 ```
 
 The web modes start a server at `http://127.0.0.1:9299`. The launcher resolves
@@ -133,6 +150,23 @@ make linux-run-release
 ```
 
 `make web-run` uses port 9199 and is independent of `wave_run.sh`.
+
+On macOS, use `gmake macos-run-debug` or `gmake macos-run-release`. The
+`macos` target aliases `macos-release`, matching `linux` and `linux-release`.
+The app and its bundled Wellen bridge are built for the host architecture.
+The runner is not sandboxed so that command-line and environment-specified
+waveform paths work as on Linux; Mac App Store distribution would require a
+separate sandbox and file-access design. The local build is not notarized.
+
+The macOS app icon uses the web PWA artwork in `web/icons/waveform-512.png`.
+After changing that artwork, regenerate the macOS icon sizes with:
+
+```bash
+for size in 16 32 64 128 256 512 1024; do
+  sips -z "$size" "$size" web/icons/waveform-512.png \
+    --out "macos/Runner/Assets.xcassets/AppIcon.appiconset/app_icon_${size}.png"
+done
+```
 
 ## VS Code Extension Installation
 

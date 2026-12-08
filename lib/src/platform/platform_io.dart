@@ -223,9 +223,11 @@ class FileSystemHandle {
   Future<List<int>> readBytes() => readFileBytes(path);
 }
 
-/// Check whether a color emoji font (Noto Color Emoji) is installed.
-/// Returns true if `fc-list` reports `Noto Color Emoji`.
+/// Check whether color emoji are available on this platform.
 Future<bool> isEmojiFontInstalled() async {
+  if (Platform.isMacOS) {
+    return true;
+  }
   try {
     final result = await Process.run('fc-list', []);
     if (result.exitCode == 0) {

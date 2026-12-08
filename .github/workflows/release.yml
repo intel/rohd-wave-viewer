@@ -31,8 +31,79 @@ on:
 permissions: {}
 
 jobs:
+  native-linux:
+    name: Build native bridge (linux-x64)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          cache: true
+      - name: Install build tools
+        run: tool/gh_actions/install_build_tools.sh
+      - name: Install Rust toolchain
+        run: tool/gh_actions/install_rust_1_92.sh
+      - name: Build and verify native bridge
+        run: |
+          flutter pub get --enforce-lockfile
+          make rust-native
+          python3 packages/dart_wellen/tool/native_artifacts.py collect \
+            --platform linux-x64 \
+            --binary rust/wellen_bridge/target/release/libwellen_bridge.so \
+            --output build/native-collection
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dart-wellen-native-linux-x64
+          path: build/native-collection/
+          if-no-files-found: error
+
+  native-macos:
+    name: Build native bridge (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            platform: macos-arm64
+          - runner: macos-15-intel
+            platform: macos-x64
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          cache: true
+      - name: Install GNU Make
+        run: command -v gmake || brew install make
+      - name: Install Rust toolchain
+        run: tool/gh_actions/install_rust_1_92.sh
+      - name: Build and verify native bridge
+        env:
+          NATIVE_PLATFORM: ${{ matrix.platform }}
+        run: |
+          flutter pub get --enforce-lockfile
+          gmake rust-native
+          python3 packages/dart_wellen/tool/native_artifacts.py collect \
+            --platform "$NATIVE_PLATFORM" \
+            --binary rust/wellen_bridge/target/release/libwellen_bridge.dylib \
+            --output build/native-collection
+      - uses: actions/upload-artifact@v6
+        with:
+          name: dart-wellen-native-${{ matrix.platform }}
+          path: build/native-collection/
+          if-no-files-found: error
+
   release-checks:
     name: Prepare ${{ inputs.package || 'dart_wellen' }}
+    needs: [native-linux, native-macos]
     permissions:
       contents: read
     timeout-minutes: 120
@@ -60,6 +131,7 @@ jobs:
       - name: Test bridge artifact installation and publication
         run: |
           python3 tool/test/bridge_artifacts_test.py
+          python3 tool/test/native_artifacts_test.py
           node --test tool/test/publish_bridge_artifacts_test.cjs
 
       - name: Verify bridge artifact publication repository
@@ -77,6 +149,13 @@ jobs:
 
       - name: Install project dependencies
         run: tool/gh_actions/install_dependencies.sh
+
+      - name: Download native bridges
+        uses: actions/download-artifact@v7
+        with:
+          pattern: dart-wellen-native-*
+          path: build/native-collection
+          merge-multiple: true
 
       - name: Setup Chrome for optional browser tests
         if: ${{ inputs.run_tests }}
@@ -126,7 +205,10 @@ jobs:
           name: dart-wellen-consumer-artifacts
           path: |
             build/dart_wellen-*-web.tar.gz
+            build/dart_wellen-*-native.tar.gz
             packages/dart_wellen/tool/bridge_artifacts.build.json
+            packages/dart_wellen/tool/native_artifacts.build.json
+            packages/dart_wellen/native/
           if-no-files-found: error
 
   publish-bridge-bundle:
@@ -170,6 +252,13 @@ jobs:
               workspace: process.env.GITHUB_WORKSPACE,
               artifactDirectory: process.env.BRIDGE_ARTIFACT_DIRECTORY,
             });
+            const native = await publish({
+              github,
+              context,
+              workspace: process.env.GITHUB_WORKSPACE,
+              artifactDirectory: process.env.BRIDGE_ARTIFACT_DIRECTORY,
+              kind: 'native',
+            });
             core.info(result.alreadyPresent
               ? 'Existing archive and checksum metadata match this tested build; no upload needed.'
               : 'Uploaded the verified bundle without rebuilding.');
@@ -177,4 +266,6 @@ jobs:
               .addHeading('Versioned dart_wellen bridge release')
               .addLink('Download verified bundle', result.assetUrl)
               .addRaw(`\n\nSHA-256: \`${result.sha256}\`\n`)
+              .addLink('Download native bundle', native.assetUrl)
+              .addRaw(`\n\nSHA-256: \`${native.sha256}\`\n`)
               .write();

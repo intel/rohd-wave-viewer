@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4
+
+- Distribute matching Linux x64 and macOS arm64/x64 native bridges for
+  applications to stage alongside the existing web runtime.
+
 ## 0.1.3
 
 - Update Flutter Rust Bridge and its generator to 2.13.0, requiring Dart 3.9.2 or newer.

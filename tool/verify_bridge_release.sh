@@ -14,7 +14,11 @@ set -euo pipefail
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 dart_generated="$repo_root/packages/dart_wellen/lib/src/rust/frb_generated.dart"
 rust_generated="$repo_root/rust/wellen_bridge/src/frb_generated.rs"
-native_artifact="$repo_root/rust/wellen_bridge/target/release/libwellen_bridge.so"
+if [[ "$(uname -s)" == Darwin ]]; then
+  native_artifact="$repo_root/rust/wellen_bridge/target/release/libwellen_bridge.dylib"
+else
+  native_artifact="$repo_root/rust/wellen_bridge/target/release/libwellen_bridge.so"
+fi
 wasm_js="$repo_root/web/pkg/wellen_bridge.js"
 wasm_artifact="$repo_root/web/pkg/wellen_bridge_bg.wasm"
 
@@ -213,7 +217,11 @@ NODE
 [[ "$wasm_content_hash" == "$dart_content_hash" ]] ||
   fail "WebAssembly content hash is $wasm_content_hash; expected $dart_content_hash"
 
-native_symbols="$(nm -D "$native_artifact")"
+if [[ "$(uname -s)" == Darwin ]]; then
+  native_symbols="$(nm -g "$native_artifact")"
+else
+  native_symbols="$(nm -D "$native_artifact")"
+fi
 grep -Fq \
   'frbgen_dart_wellen_wire__crate__api__load_waveform_from_bytes' \
   <<<"$native_symbols" ||

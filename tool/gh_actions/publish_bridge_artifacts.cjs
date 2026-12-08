@@ -36,12 +36,28 @@ function publicationLocation(archiveUrl, { owner, repo }) {
 }
 
 async function publishBridgeArtifacts({
-  github, context, workspace, artifactDirectory,
+  github, context, workspace, artifactDirectory, kind = 'web',
 }) {
+  if (!['web', 'native'].includes(kind)) {
+    throw new Error('Unsupported bridge artifact kind.');
+  }
   const manifestPath = 'packages/dart_wellen/tool/bridge_artifacts.json';
   const contract = JSON.parse(await fs.readFile(path.join(workspace, manifestPath), 'utf8'));
+  if (kind === 'native') {
+    const webName = `dart_wellen-${contract.version}-web.tar.gz`;
+    if (!contract.archive_url.endsWith(`/${webName}`)) {
+      throw new Error('Web artifact URL does not match the package version.');
+    }
+    contract.archive_url = contract.archive_url.slice(0, -webName.length)
+      + `dart_wellen-${contract.version}-native.tar.gz`;
+    contract.files = [
+      'native/linux-x64/libwellen_bridge.so',
+      'native/macos-arm64/libwellen_bridge.dylib',
+      'native/macos-x64/libwellen_bridge.dylib',
+    ];
+  }
   const prepared = await fs.readFile(path.join(
-    artifactDirectory, 'packages/dart_wellen/tool/bridge_artifacts.build.json',
+    artifactDirectory, `packages/dart_wellen/tool/${kind === 'web' ? 'bridge' : 'native'}_artifacts.build.json`,
   ));
   const manifest = JSON.parse(prepared.toString('utf8'));
   for (const key of ['version', 'bridge_version', 'profile', 'archive_url']) {
@@ -65,7 +81,7 @@ async function publishBridgeArtifacts({
   }
   const archiveLocation = parsePublicationLocation(manifest.archive_url);
   const name = archiveLocation.name;
-  if (name !== `dart_wellen-${manifest.version}-web.tar.gz`) {
+  if (name !== `dart_wellen-${manifest.version}-${kind}.tar.gz`) {
     throw new Error('Artifact publication filename does not match the package version.');
   }
   if (archiveLocation.tag !== `dart-wellen-${manifest.version}`) {
