@@ -35,11 +35,38 @@ function publicationLocation(archiveUrl, { owner, repo }) {
   return location;
 }
 
+async function requireUnpublishedVersion(version, fetchPubDev) {
+  let response;
+  try {
+    response = await fetchPubDev(
+      `https://pub.dev/api/packages/dart_wellen/versions/${encodeURIComponent(version)}`,
+      {
+        redirect: 'manual',
+        cache: 'no-store',
+        headers: { 'cache-control': 'no-cache' },
+        signal: AbortSignal.timeout(10000),
+      },
+    );
+  } catch (error) {
+    throw new Error(`Unable to confirm dart_wellen ${version} is unpublished on pub.dev: ${error.message}`);
+  }
+  if (response.status === 200) {
+    throw new Error(`dart_wellen ${version} is already published on pub.dev; replacement is forbidden.`);
+  }
+  if (response.status !== 404) {
+    throw new Error(`Unable to confirm dart_wellen ${version} is unpublished on pub.dev (HTTP ${response.status}).`);
+  }
+}
+
 async function publishBridgeArtifacts({
-  github, context, workspace, artifactDirectory, kind = 'web',
+  github, context, workspace, artifactDirectory, kind = 'web', replaceAssetsTestOnly = false,
+  fetchPubDev = globalThis.fetch,
 }) {
   if (!['web', 'native'].includes(kind)) {
     throw new Error('Unsupported bridge artifact kind.');
+  }
+  if (typeof replaceAssetsTestOnly !== 'boolean') {
+    throw new Error('The test-only asset replacement option must be a boolean.');
   }
   const manifestPath = 'packages/dart_wellen/tool/bridge_artifacts.json';
   const contract = JSON.parse(await fs.readFile(path.join(workspace, manifestPath), 'utf8'));
@@ -133,12 +160,27 @@ async function publishBridgeArtifacts({
         asset_id: payload.asset.id,
         headers: { accept: 'application/octet-stream' },
       });
-      if (!payload.data.equals(Buffer.from(response.data))) {
+      payload.differs = !payload.data.equals(Buffer.from(response.data));
+      if (payload.differs && !replaceAssetsTestOnly) {
         throw new Error('Existing release asset has different bytes; choose a new release URL. No asset was replaced.');
       }
     }
   }
-  const alreadyPresent = payloads.every((payload) => payload.asset);
+  const alreadyPresent = payloads.every((payload) => payload.asset && !payload.differs);
+  if (replaceAssetsTestOnly && !alreadyPresent) {
+    // Missing assets can be the result of an interrupted replacement.
+    await requireUnpublishedVersion(manifest.version, fetchPubDev);
+  }
+  // Remove the sidecar first whenever its archive changes, so a failed upload
+  // cannot leave old metadata claiming to describe a newly uploaded archive.
+  if (replaceAssetsTestOnly) {
+    for (const payload of [payloads[1], payloads[0]]) {
+      if (payload.asset && (payload.differs || (payload === payloads[1] && payloads[0].differs))) {
+        await github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: payload.asset.id });
+        payload.asset = undefined;
+      }
+    }
+  }
   for (const payload of payloads) {
     if (!payload.asset) {
       ({ data: payload.asset } = await github.rest.repos.uploadReleaseAsset({

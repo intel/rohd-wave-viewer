@@ -27,12 +27,55 @@ on:
         required: true
         type: boolean
         default: false
+      replace_assets_test_only:
+        description: TEST ONLY before pub.dev publication - replace differing public release assets
+        required: true
+        type: boolean
+        default: false
 
 permissions: {}
 
 jobs:
+  release-gate:
+    name: Require main and successful General
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify dispatch options and exact-commit General CI
+        uses: actions/github-script@v8
+        env:
+          RELEASE_PACKAGE: ${{ inputs.package }}
+          PUBLISH_BUNDLE: ${{ inputs.publish_bundle }}
+          REPLACE_ASSETS_TEST_ONLY: ${{ inputs.replace_assets_test_only }}
+        with:
+          script: |
+            const verify = require(`${process.env.GITHUB_WORKSPACE}/tool/gh_actions/verify_release_gate.cjs`);
+            const parseBoolean = (value) => {
+              if (value === 'true') return true;
+              if (value === 'false') return false;
+              throw new Error('Invalid boolean release option.');
+            };
+            const replaceAssets = parseBoolean(process.env.REPLACE_ASSETS_TEST_ONLY);
+            await verify({
+              github,
+              context,
+              packageName: process.env.RELEASE_PACKAGE,
+              publishBundle: parseBoolean(process.env.PUBLISH_BUNDLE),
+              replaceAssets,
+            });
+            if (replaceAssets) {
+              core.warning('Test-only replacement is enabled. Do not publish concurrently; never replace assets after pub.dev publication.');
+            }
+
   native-linux:
     name: Build native bridge (linux-x64)
+    needs: release-gate
     runs-on: ubuntu-22.04
     timeout-minutes: 90
     permissions:
@@ -57,6 +100,7 @@ jobs:
 
   native-macos:
     name: Build native bridge (${{ matrix.platform }})
+    needs: release-gate
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     permissions:
@@ -121,6 +165,7 @@ jobs:
           python3 tool/test/bridge_artifacts_test.py
           python3 tool/test/native_artifacts_test.py
           node --test tool/test/publish_bridge_artifacts_test.cjs
+          node --test tool/test/verify_release_gate_test.cjs
 
       - name: Verify bridge artifact publication repository
         if: ${{ inputs.publish_bundle }}
@@ -223,10 +268,11 @@ jobs:
           name: dart-wellen-consumer-artifacts
           path: ${{ runner.temp }}/dart-wellen-consumer-artifacts
 
-      - name: Publish immutable versioned bridge release assets
+      - name: Publish verified versioned bridge release assets
         uses: actions/github-script@v8
         env:
           BRIDGE_ARTIFACT_DIRECTORY: ${{ runner.temp }}/dart-wellen-consumer-artifacts
+          REPLACE_ASSETS_TEST_ONLY: ${{ inputs.replace_assets_test_only }}
         with:
           script: |
             const path = require('node:path');
@@ -239,6 +285,7 @@ jobs:
               context,
               workspace: process.env.GITHUB_WORKSPACE,
               artifactDirectory: process.env.BRIDGE_ARTIFACT_DIRECTORY,
+              replaceAssetsTestOnly: process.env.REPLACE_ASSETS_TEST_ONLY === 'true',
             });
             const native = await publish({
               github,
@@ -246,10 +293,11 @@ jobs:
               workspace: process.env.GITHUB_WORKSPACE,
               artifactDirectory: process.env.BRIDGE_ARTIFACT_DIRECTORY,
               kind: 'native',
+              replaceAssetsTestOnly: process.env.REPLACE_ASSETS_TEST_ONLY === 'true',
             });
-            core.info(result.alreadyPresent
-              ? 'Existing archive and checksum metadata match this tested build; no upload needed.'
-              : 'Uploaded the verified bundle without rebuilding.');
+            core.info(result.alreadyPresent && native.alreadyPresent
+              ? 'Existing archives and checksum metadata match this tested build; no upload needed.'
+              : 'Published the verified bundles without rebuilding.');
             await core.summary
               .addHeading('Versioned dart_wellen bridge release')
               .addLink('Download verified bundle', result.assetUrl)
@@ -258,6 +306,6 @@ jobs:
               .addRaw(`\n\nSHA-256: \`${native.sha256}\`\n`)
               .addHeading('Next: manual pub.dev release')
               .addRaw(`Test the Git release and verify both artifact manifests against commit \`${context.sha}\`. `)
-              .addRaw('Publish to pub.dev locally only after reviewing the package dry run.\n\n')
+              .addRaw('Pull main locally and publish to pub.dev only after reviewing the package dry run. Never replace release assets after publication.\n\n')
               .addLink('Release instructions', `https://github.com/${context.repo.owner}/${context.repo.repo}/blob/${context.sha}/doc/RELEASES.md#dart_wellen-github-first-release`)
               .write();

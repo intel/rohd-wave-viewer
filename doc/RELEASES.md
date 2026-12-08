@@ -63,10 +63,15 @@ It never uploads packages or artifacts and never commits, tags, pushes, merges,
 rebases, or rewrites package versions. Full tests and Pana remain independent
 local opt-ins. The manually dispatched **Release Checks** workflow runs the
 same preparation in CI with independent test and Pana inputs. Release Checks
-is not triggered by branch pushes. Its optional manual-dispatch
+is not triggered by branch pushes. It requires a dispatch from `main` and a
+successful **General** push run for the exact dispatched commit before any
+multi-host builds start. Its optional manual-dispatch
 `publish_bundle` input enables a separate CI job that publishes only the
 verified bridge bundle to the pinned GitHub release URL. It defaults to off;
-it does not publish Pub packages, Pages, Linux archives, or VSIX packages.
+it requires selecting `dart_wellen` or `both` and does not publish Pub
+packages, Pages, Linux archives, or VSIX packages. The separate
+`replace_assets_test_only` option also defaults to off and requires
+`publish_bundle`.
 
 The no-argument default prepares only `dart_wellen`. This avoids implying that
 the root package is release-ready before its first hosted dependency exists.
@@ -86,7 +91,8 @@ Publish the two packages in dependency order:
    ```
 
 4. Run preparation and required CI for `rohd_wave_viewer`. Its hosted-only
-   resolution must now pass.
+   resolution must now pass; ensure the local `main` commit still matches the
+   successful Release Checks run.
 5. Stage the embedding package without its independently published bridge:
 
    ```bash
@@ -95,7 +101,8 @@ Publish the two packages in dependency order:
    flutter pub publish --dry-run
    ```
 
-   Manually publish from that staging directory, not the workspace root.
+   After reviewing the dry run, manually run `flutter pub publish` from that
+   staging directory, not the workspace root.
    The helper refuses an existing destination to prevent stale publication
    files; choose a new destination for a subsequent staging run.
 
@@ -120,28 +127,30 @@ a private staging area. Neither CI workflow publishes a Pub package.
 1. Merge the release commit and require **General** to pass for that commit.
    Check that the `dart_wellen` version and the checked-in web release URL
    identify the intended version.
-2. On GitHub, open **Actions → Release Checks → Run workflow** and select a
-   branch pointing to the release commit. Select `dart_wellen`; choose whether
+2. On GitHub, open **Actions → Release Checks → Run workflow** and select
+   `main` at that exact release commit. Select `dart_wellen`; choose whether
    to run the optional full tests and Pana checks; check **Publish the verified
    versioned dart_wellen bridge bundle to GitHub Releases** (`publish_bundle`);
    and click **Run workflow**. The workflow must exist on the default branch
-   for the manual-dispatch control to appear.
+   for the manual-dispatch control to appear. Leave `replace_assets_test_only`
+   off except for the explicitly described pre-Pub testing case below.
 3. Wait for all jobs to succeed. The run summary links to the web and native
    assets and records their checksums and source commit. Confirm that the
    `dart-wellen-<version>` release has both archives and their `.json`
    sidecars, and test a Git consumer as described in
    [Git Dependency Release Test](#git-dependency-release-test). Include the
    relevant native and web platforms in release validation.
-4. On the publishing machine, create a **fresh** detached worktree from that
-   release tag. The example uses `0.1.4`; substitute the selected version and
-   use a new destination. A fresh worktree prevents ignored files from an older
-   build or release from being reused.
+4. On the publishing machine, pull `main` and create a **fresh** detached
+   worktree at the exact successful Release Checks commit. Stop if `main` has
+   advanced since that run; run Release Checks again for the new commit. A
+   fresh worktree prevents ignored files from an older build or release from
+   being reused.
 
    ```bash
-   version=0.1.4
-   git fetch https://github.com/intel/rohd-wave-viewer.git \
-     "refs/tags/dart-wellen-$version:refs/tags/dart-wellen-$version"
-   git worktree add --detach ../dart-wellen-publish "dart-wellen-$version"
+   git switch main
+   git pull --ff-only
+   git rev-parse HEAD # Compare with the successful Release Checks commit
+   git worktree add --detach ../dart-wellen-publish HEAD
    cd ../dart-wellen-publish
    ```
 
@@ -189,14 +198,23 @@ a private staging area. Neither CI workflow publishes a Pub package.
    is intentional. Do not run local release preparation between installation
    and publication: it rebuilds artifacts instead of using the tested bytes.
 
-If GitHub assets are wrong, stop before Pub publication. The workflow never
-replaces assets with different bytes. GitHub releases and assets can be removed
-manually, but deleting a release does not necessarily remove its tag, and a
-rerun may produce different bytes even for the same commit. Check the tag and
-all four assets carefully before retrying. Because the release is already
-public, replacing assets can break consumers or cached checksums; use a new
-version if the release may have been used. Once a version is on pub.dev its
-contents cannot be replaced; correct mistakes with a new version.
+If GitHub assets are wrong, stop before Pub publication. By default the workflow
+refuses to replace differing assets. Only for testing before the version is
+published to pub.dev, a maintainer may explicitly enable
+`replace_assets_test_only` with `publish_bundle`; this can replace differing
+public archives and sidecars after checksum and commit validation. The workflow
+checks pub.dev before a test-only upload or replacement: only HTTP 404 for the
+exact version permits it; HTTP 200, any other response, or a network failure
+stops the run. Missing assets are also checked to protect retries of interrupted
+replacements. The check is not atomic with pub.dev publication, so maintainers
+must prevent concurrent publication and replacement.
+Replacement can temporarily leave assets unavailable or incomplete, and can
+break consumers or cached checksums; use a new version if the release may have
+been used. A failed run must be retried and all four assets and their source
+commits verified before publication. Reruns can produce different bytes even
+for the same commit. **Never replace GitHub release assets after publication
+to pub.dev.** Pub.dev packages are immutable; correct mistakes with a new
+version.
 
 ### Consumer Web Artifacts: Local, Git, and Hosted
 
@@ -235,8 +253,8 @@ The canonical contract points to
 `intel/rohd-wave-viewer` and must name the same repository as the publication
 workflow. A fork that publishes a bundle must commit a matching versioned fork
 URL on its own branch and must not merge that fork-specific contract upstream.
-General and Release Checks validate the contract against their repository
-before building artifacts. Set `BRIDGE_RELEASE_URL` explicitly when changing
+Publishing Release Checks validate the contract against their repository
+before publication. Set `BRIDGE_RELEASE_URL` explicitly when changing
 the package version; it also overrides the saved URL when selecting a different
 release for that version.
 The **General** workflow runs validation for every push, including `main`.
@@ -245,8 +263,8 @@ commit-addressed `artifacts` branch for the checked commit. Development
 consumers can download that payload by selecting CI source mode, which verifies
 that the payload commit matches their resolved Git dependency. General never
 creates a GitHub Release.
-After General succeeds, manually dispatch
-**Release Checks** for `dart_wellen` with `publish_bundle` enabled. The
+After General succeeds for the exact main commit, manually dispatch
+**Release Checks** from `main` for `dart_wellen` with `publish_bundle` enabled. The
 publication job runs only after all selected checks succeed, matches build
 metadata to the source contract and checked-out commit, and rechecks the
 archive SHA-256 before contacting GitHub.
@@ -257,7 +275,8 @@ uploads the archive plus its JSON checksum sidecar. A package version with a
 SemVer prerelease suffix creates a GitHub prerelease; every other package
 version creates a regular release without changing the repository's latest
 release. The publication job is the only job given `contents: write`. It
-never moves an existing tag or replaces an asset with different bytes.
+never moves an existing tag and refuses differing assets unless the explicit
+pre-pub.dev `replace_assets_test_only` option is enabled.
 Neither General nor Release Checks publishes to pub.dev.
 
 Release Checks builds both macOS libraries on their native runners and the
@@ -265,8 +284,8 @@ Linux x64 library on Ubuntu 22.04 (glibc 2.35). Each runner checks the actual br
 content hash against its generated bindings and records the source commit.
 Preparation verifies those records, packages the native binaries and their
 checksums, and includes them in the Pub dry run. The same release job publishes
-a separate immutable `dart_wellen-<version>-native.tar.gz` and JSON sidecar,
-without changing the existing web bundle inventory.
+a separate `dart_wellen-<version>-native.tar.gz` and JSON sidecar, immutable
+by default, without changing the existing web bundle inventory.
 
 For local release preparation, provide the same three runner-validated
 collections in `build/native-collection` (or set `DART_WELLEN_NATIVE_INPUTS`).
@@ -288,9 +307,9 @@ To publish the tested files, follow the
 [GitHub-first release procedure](#dart_wellen-github-first-release).
 
 The immutable release URL is verified against the repository only when
-`publish_bundle` is enabled. General CI and non-publishing Release Checks can
-therefore validate fork or feature branches whose checked-in release contract
-continues to reference the canonical Intel release location.
+`publish_bundle` is enabled. General CI can validate fork or feature branches
+whose checked-in release contract continues to reference the canonical Intel
+release location; non-publishing Release Checks still require `main`.
 
 Consumer installation, after Pub selects the package, is:
 
