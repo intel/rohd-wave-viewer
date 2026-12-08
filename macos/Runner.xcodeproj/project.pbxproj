@@ -329,7 +329,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -eu\n/usr/bin/lipo -verify_arch $ARCHS \"$SCRIPT_INPUT_FILE_0\"\n";
+			shellScript = "set -eu\nset -f\nset -- ${ARCHS:-}\nif [ \"$#\" -eq 0 ]; then\n  echo \"error: No architectures selected for Wellen bridge verification\" >&2\n  exit 1\nfi\n/usr/bin/lipo \"$SCRIPT_INPUT_FILE_0\" -verify_arch \"$@\"\n";
 		};
 		3399D490228B24CF009A79C7 /* ShellScript */ = {
 			isa = PBXShellScriptBuildPhase;
