@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+Copyright (C) 2026 Intel Corporation
+SPDX-License-Identifier: BSD-3-Clause
+
+contents.xcworkspacedata
+macOS runner workspace configuration.
+
+2026 December 07
+Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
+-->
+<Workspace
+   version = "1.0">
+   <FileRef
+      location = "group:Runner.xcodeproj">
+   </FileRef>
+</Workspace>

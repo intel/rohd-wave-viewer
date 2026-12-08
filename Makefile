@@ -55,6 +55,7 @@ FLUTTER_ASSETS := $(shell find $(FLUTTER_ASSET_ROOT) -type f 2>/dev/null)
 RUST_SOURCES := $(shell find $(ROOT)/rust/wellen_bridge/src -name '*.rs' ! -name 'frb_generated.rs' 2>/dev/null)
 RUST_CARGO := $(ROOT)/rust/wellen_bridge/Cargo.toml
 TS_SOURCES := $(shell find $(ROOT)/vscode-extension/src -name '*.ts' 2>/dev/null)
+MACOS_RUNNER_SOURCES := $(shell find $(ROOT)/macos/Runner $(ROOT)/macos/Runner.xcodeproj $(ROOT)/macos/Runner.xcworkspace $(ROOT)/macos/Flutter -type f ! -path '*/ephemeral/*' 2>/dev/null)
 
 # The root Pub package and VSIX share one release version.
 PUBSPEC_VERSION := $(shell awk '$$1 == "version:" { print $$2; exit }' "$(ROOT)/pubspec.yaml")
@@ -71,6 +72,8 @@ WEB_BUILD_CONFIG_PREFIX := $(ROOT)/build/.rohd-wave-web-build-config-
 WEB_BUILD_CONFIG := $(WEB_BUILD_CONFIG_PREFIX)$(WEB_BUILD_CONFIG_KEY)
 LINUX_BUNDLE := $(ROOT)/build/linux/x64/release/bundle
 LINUX_BUNDLE_DEBUG := $(ROOT)/build/linux/x64/debug/bundle
+MACOS_BUNDLE := $(ROOT)/build/macos/Build/Products/Release/rohd_wave_viewer.app
+MACOS_BUNDLE_DEBUG := $(ROOT)/build/macos/Build/Products/Debug/rohd_wave_viewer.app
 DART_FRB_DIR := $(ROOT)/packages/dart_wellen/lib/src/rust
 DART_FRB_API := $(DART_FRB_DIR)/api.dart
 DART_FRB := $(DART_FRB_DIR)/frb_generated.dart
@@ -84,16 +87,21 @@ FRB_API := $(ROOT)/rust/wellen_bridge/src/api.rs
 WASM_PKG := $(ROOT)/web/pkg
 WASM_OUTPUTS := $(WASM_PKG)/wellen_bridge.js $(WASM_PKG)/wellen_bridge_bg.wasm
 VSIX := $(ROOT)/build/rohd-wave-viewer-$(PKG_VERSION).vsix
+HOST_OS := $(shell uname -s)
+ifeq ($(HOST_OS),Darwin)
+NATIVE_LIB := $(ROOT)/rust/wellen_bridge/target/release/libwellen_bridge.dylib
+else
 NATIVE_LIB := $(ROOT)/rust/wellen_bridge/target/release/libwellen_bridge.so
+endif
 
-.PHONY: all help extension extension-web extension-web-js web web-debug web-release linux linux-debug linux-release \
-	vsix package dart wasm wasm-tools rust-native test \
+.PHONY: all help extension extension-web extension-web-js web web-debug web-release linux linux-debug linux-release macos macos-debug macos-release \
+	vsix package dart wasm wasm-tools rust-native macos-bridge test \
 	pana \
 	rust-test browser-test coverage coverage-view coverage-clean \
 	coverity coverity-setup coverity-clean \
         install install-local install-remote \
-	prepare web-run linux-run-debug linux-run-release \
-        clean clean-extension clean-web clean-linux force real-clean \
+	prepare web-run linux-run-debug linux-run-release macos-run-debug macos-run-release \
+        clean clean-extension clean-web clean-linux clean-macos force real-clean \
 	sync-version verify-extension-version verify-vsix
 
 help:
@@ -118,11 +126,17 @@ help:
 	@echo "  linux-debug      - Build Flutter Linux desktop app (debug)"
 	@echo "  linux-release    - Build Flutter Linux desktop app (release)"
 	@echo ""
+	@echo "macOS Build Targets:"
+	@echo "  macos            - Build Flutter macOS desktop app (release)"
+	@echo "  macos-debug      - Build Flutter macOS desktop app (debug)"
+	@echo "  macos-release    - Build Flutter macOS desktop app (release)"
+	@echo ""
 	@echo "Dependency Targets:"
 	@echo "  dart             - Generate Dart/Rust bridge bindings"
 	@echo "  wasm             - Build WASM bridge"
 	@echo "  wasm-tools       - Install required WASM build tools into the environment"
-	@echo "  rust-native      - Build native Rust library for Linux"
+	@echo "  rust-native      - Build native Rust library for the host platform"
+	@echo "  macos-bridge     - Build the native Rust bridge on macOS"
 	@echo "  ci-consumer-artifacts - Build local dart_wellen consumer artifacts without publishing"
 	@echo "  rust-test        - Run Rust bridge unit tests separately from Dart coverage"
 	@echo "  browser-test     - Run viewer Wasm startup and dart_wellen tests in Chrome"
@@ -134,6 +148,8 @@ help:
 	@echo "  web-run          - Run Flutter web server (development)"
 	@echo "  linux-run-debug  - Run Flutter Linux app (debug, with hot reload)"
 	@echo "  linux-run-release - Run Flutter Linux app (release)"
+	@echo "  macos-run-debug  - Run Flutter macOS app (debug, with hot reload)"
+	@echo "  macos-run-release - Run Flutter macOS app (release)"
 	@echo ""
 	@echo "Install Targets:"
 	@echo "  install          - Build and install extension to remote"
@@ -150,6 +166,7 @@ help:
 	@echo "  clean            - Clean all build artifacts (except source)"
 	@echo "  clean-web        - Clean Flutter web build artifacts"
 	@echo "  clean-linux      - Clean Flutter Linux build artifacts"
+	@echo "  clean-macos      - Clean Flutter macOS build artifacts"
 	@echo "  clean-extension  - Clean extension packaging artifacts"
 	@echo "  real-clean       - Deep clean including Rust builds and generated code"
 	@echo ""
@@ -168,10 +185,8 @@ pana:
 # ---------------------------------------------------------------------------
 # Rust / WASM / FRB dependency targets (actual output files)
 # ---------------------------------------------------------------------------
-# Note: Do NOT list $(RUST_SOURCES) as Make prerequisites.  The build
-# scripts check Rust source timestamps internally (Cargo handles this),
-# and listing them here would cause unnecessary re-runs of the bridge
-# generator when only Rust internals changed.
+# Native source changes must invoke Cargo, but do not require regenerating
+# bindings unless the bridge API itself changes.
 
 # Generate Dart/Rust bridge bindings
 $(FRB_OUTPUTS) &: $(RUST_CARGO) $(FRB_CONFIG) $(FRB_API) scripts/build_dart_wellen_bridge.sh
@@ -205,12 +220,20 @@ ci-consumer-artifacts: dart wasm rust-native
 		--release-url "$$release_url" \
 		--ci-artifact
 
-# Build native Rust library for Linux
-$(NATIVE_LIB): $(FRB_OUTPUTS) $(RUST_CARGO) rust/wellen_bridge/build_native.sh
+# Build the native Rust library for the host platform.
+$(NATIVE_LIB): $(FRB_OUTPUTS) $(RUST_CARGO) $(ROOT)/rust/wellen_bridge/Cargo.lock $(RUST_SOURCES) rust/wellen_bridge/build_native.sh
 	@echo "Building native Rust library..."
 	@bash "$(ROOT)/rust/wellen_bridge/build_native.sh"
 
 rust-native: $(NATIVE_LIB)
+
+ifeq ($(HOST_OS),Darwin)
+macos-bridge: rust-native
+else
+macos-bridge:
+	@echo "Error: macos-bridge must be built on macOS." >&2
+	@exit 1
+endif
 
 # Root DevTools build and run targets invoke this generic widget hook.
 prepare: rust-native
@@ -299,6 +322,27 @@ linux: $(LINUX_BUNDLE)/wave_viewer
 linux-release: $(LINUX_BUNDLE)/wave_viewer
 linux-debug: $(LINUX_BUNDLE_DEBUG)/wave_viewer
 
+ifeq ($(HOST_OS),Darwin)
+$(MACOS_BUNDLE)/Contents/MacOS/rohd_wave_viewer $(MACOS_BUNDLE)/Contents/Frameworks/libwellen_bridge.dylib &: $(NATIVE_LIB) pubspec.yaml $(DART_SOURCES) $(FLUTTER_ASSET_DIRS) $(FLUTTER_ASSETS) $(MACOS_RUNNER_SOURCES) scripts/verify_flutter_native_dependencies.sh security/native-dependency-exceptions.json
+	@echo "Building Flutter macOS desktop app (release)..."
+	@cd "$(ROOT)" && $(FLUTTER) pub get
+	@cd "$(ROOT)" && $(FLUTTER) build macos --release --target lib/main.dart
+	@bash "$(ROOT)/scripts/verify_flutter_native_dependencies.sh" "$(MACOS_BUNDLE)/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS"
+
+$(MACOS_BUNDLE_DEBUG)/Contents/MacOS/rohd_wave_viewer $(MACOS_BUNDLE_DEBUG)/Contents/Frameworks/libwellen_bridge.dylib &: $(NATIVE_LIB) pubspec.yaml $(DART_SOURCES) $(FLUTTER_ASSET_DIRS) $(FLUTTER_ASSETS) $(MACOS_RUNNER_SOURCES) scripts/verify_flutter_native_dependencies.sh security/native-dependency-exceptions.json
+	@echo "Building Flutter macOS desktop app (debug)..."
+	@cd "$(ROOT)" && $(FLUTTER) pub get
+	@cd "$(ROOT)" && $(FLUTTER) build macos --debug --target lib/main.dart
+	@bash "$(ROOT)/scripts/verify_flutter_native_dependencies.sh" "$(MACOS_BUNDLE_DEBUG)/Contents/Frameworks/FlutterMacOS.framework/FlutterMacOS"
+
+macos macos-release: $(MACOS_BUNDLE)/Contents/MacOS/rohd_wave_viewer $(MACOS_BUNDLE)/Contents/Frameworks/libwellen_bridge.dylib
+macos-debug: $(MACOS_BUNDLE_DEBUG)/Contents/MacOS/rohd_wave_viewer $(MACOS_BUNDLE_DEBUG)/Contents/Frameworks/libwellen_bridge.dylib
+else
+macos macos-release macos-debug:
+	@echo "Error: macOS applications must be built on macOS." >&2
+	@exit 1
+endif
+
 # ---------------------------------------------------------------------------
 # RUN path  (Flutter manages Dart rebuilds; Make only ensures prerequisites)
 # ---------------------------------------------------------------------------
@@ -322,12 +366,26 @@ linux-run-release: $(NATIVE_LIB)
 	@echo "Running Flutter Linux app (release mode)..."
 	@cd "$(ROOT)" && $(FLUTTER) run -d linux --release --target lib/main.dart
 
+ifeq ($(HOST_OS),Darwin)
+macos-run-debug: $(NATIVE_LIB)
+	@cd "$(ROOT)" && $(FLUTTER) pub get
+	@cd "$(ROOT)" && $(FLUTTER) run -d macos --target lib/main.dart
+
+macos-run-release: $(NATIVE_LIB)
+	@cd "$(ROOT)" && $(FLUTTER) pub get
+	@cd "$(ROOT)" && $(FLUTTER) run -d macos --release --target lib/main.dart
+else
+macos-run-debug macos-run-release:
+	@echo "Error: macOS applications must be run on macOS." >&2
+	@exit 1
+endif
+
 # ---------------------------------------------------------------------------
 # Test
 # ---------------------------------------------------------------------------
 
 test:
-	@cd "$(ROOT)" && tool/gh_actions/run_tests.sh $(ARGS)
+	@cd "$(ROOT)" && MAKE="$(MAKE)" tool/gh_actions/run_tests.sh $(ARGS)
 
 rust-test:
 	@bash -lc 'set -euo pipefail; \
@@ -529,7 +587,12 @@ clean-linux:
 	-@rm -rf "$(ROOT)/build/linux"
 	-@rm -rf "$(ROOT)/linux/flutter/ephemeral"
 
-clean: clean-extension clean-web clean-linux
+clean-macos:
+	@echo "Cleaning Flutter macOS build..."
+	-@rm -rf "$(ROOT)/build/macos"
+	-@rm -rf "$(ROOT)/macos/Flutter/ephemeral"
+
+clean: clean-extension clean-web clean-linux clean-macos
 	@FLUTTER="$(FLUTTER)" bash "$(ROOT)/scripts/clean_workspace.sh"
 	@echo "Clean complete"
 

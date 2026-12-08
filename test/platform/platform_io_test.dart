@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 //
 // platform_io_test.dart
-// Tests for native platform byte fetching.
+// Tests for native platform helpers.
 //
 // 2026 October
 // Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
@@ -13,6 +13,14 @@ import 'package:rohd_wave_viewer/src/platform/platform_io.dart';
 import 'package:test/test.dart';
 
 void main() {
+  test(
+    'macOS uses color emoji without fontconfig',
+    () async {
+      expect(await isEmojiFontInstalled(), isTrue);
+    },
+    skip: !Platform.isMacOS,
+  );
+
   test('fetchBytes loads waveform bytes from an HTTP URL', () async {
     final expected = File(
       'assets/waveforms/filter_bank.fst',

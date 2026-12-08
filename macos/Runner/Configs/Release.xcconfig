@@ -1,0 +1,12 @@
+// Copyright (C) 2026 Intel Corporation
+// SPDX-License-Identifier: BSD-3-Clause
+//
+// Release.xcconfig
+// macOS release build configuration.
+//
+// 2026 December 07
+// Author: Desmond Kirkpatrick <desmond.a.kirkpatrick@intel.com>
+
+#include "../../Flutter/Flutter-Release.xcconfig"
+#include "Warnings.xcconfig"
+#include "BridgeArch.xcconfig"

@@ -51,7 +51,19 @@ make rust-native
 
 The platform-specific release library is written under
 `rust/wellen_bridge/target/release/`. On Linux the expected artifact is
-`libwellen_bridge.so`.
+`libwellen_bridge.so`; on macOS it is `libwellen_bridge.dylib` for the
+host architecture. This builds a development library, not a packaged app.
+
+On macOS, install Xcode command line tools, GNU Make 4.3 or later, Rust, and
+the pinned Flutter Rust Bridge generator. For example, install GNU Make with
+`brew install make`, run `tool/gh_actions/install_rust_1_92.sh`, and use
+`gmake` in place of `make` for the commands in this guide. The binding
+generator locates Xcode's libclang; set `LIBCLANG_PATH` to an LLVM library
+directory to use another installation.
+
+For an explicitly macOS-only build, run `gmake macos-bridge` from the
+repository root. It builds the same host-architecture library as
+`gmake rust-native` and fails on other operating systems.
 
 Run the crate tests with the pinned toolchain:
 

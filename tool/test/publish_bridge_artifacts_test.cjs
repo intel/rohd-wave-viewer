@@ -27,6 +27,7 @@ async function fixture(t) {
     files: { 'web/pkg/wellen_bridge_bg.wasm': createHash('sha256').update(archive).digest('hex') },
   };
   const calls = [];
+  const pubDevCalls = [];
   const state = {
     release: undefined,
     assets: [],
@@ -67,7 +68,19 @@ async function fixture(t) {
         },
         async uploadReleaseAsset(options) {
           calls.push(['upload', options]);
-          return { data: options.name === metadataAsset.name ? metadataAsset : asset };
+          if (state.uploadError && (!state.failUploadName || state.failUploadName === options.name)) {
+            throw state.uploadError;
+          }
+          const uploaded = options.name === metadataAsset.name ? metadataAsset : asset;
+          state.assets.push(uploaded);
+          if (uploaded === metadataAsset) state.existingMetadata = options.data;
+          else state.existingBytes = options.data;
+          return { data: uploaded };
+        },
+        async deleteReleaseAsset(options) {
+          calls.push(['delete', options]);
+          if (state.deleteError) throw state.deleteError;
+          state.assets = state.assets.filter((item) => item.id !== options.asset_id);
         },
       },
     },
@@ -98,9 +111,14 @@ async function fixture(t) {
     context: { repo: { owner: 'example', repo: 'viewer' }, sha: 'a'.repeat(40) },
     workspace,
     artifactDirectory,
+    fetchPubDev: async (...args) => {
+      pubDevCalls.push(args);
+      if (state.pubDevError) throw state.pubDevError;
+      return { status: state.pubDevStatus ?? 404 };
+    },
   };
   return {
-    options, calls, manifest, writeManifest, state, asset, metadataAsset, archive, archivePath, manifestPath,
+    options, calls, pubDevCalls, manifest, writeManifest, state, asset, metadataAsset, archive, archivePath, manifestPath,
   };
 }
 
@@ -122,6 +140,39 @@ test('creates the versioned release and uploads the exact verified bundle', asyn
   assert.equal(uploads.length, 2);
   assert.equal(uploads[1].name, `${f.asset.name}.json`);
   assert.deepEqual(JSON.parse(uploads[1].data), f.manifest);
+});
+
+test('publishes the matching native archive alongside the web release', async (t) => {
+  const f = await fixture(t);
+  const filename = 'dart_wellen-0.1.2-native.tar.gz';
+  const checksum = createHash('sha256').update(f.archive).digest('hex');
+  const nativeManifest = {
+    ...f.manifest,
+    archive_url: f.manifest.archive_url.replace('-web.tar.gz', '-native.tar.gz'),
+    files: {
+      'native/linux-x64/libwellen_bridge.so': checksum,
+      'native/macos-arm64/libwellen_bridge.dylib': checksum,
+      'native/macos-x64/libwellen_bridge.dylib': checksum,
+    },
+  };
+  await fs.writeFile(path.join(f.options.artifactDirectory, 'build', filename), f.archive);
+  await fs.writeFile(
+    path.join(f.options.artifactDirectory, 'packages/dart_wellen/tool/native_artifacts.build.json'),
+    JSON.stringify(nativeManifest),
+  );
+  await publish({ ...f.options, kind: 'native' });
+  assert.deepEqual(
+    f.calls.filter(([name]) => name === 'upload').map(([, options]) => options.name),
+    [filename, `${filename}.json`],
+  );
+  nativeManifest.files['native/linux-x64/libwellen_bridge.so'] = 'bad';
+  await fs.writeFile(
+    path.join(f.options.artifactDirectory, 'packages/dart_wellen/tool/native_artifacts.build.json'),
+    JSON.stringify(nativeManifest),
+  );
+  f.calls.length = 0;
+  await assert.rejects(publish({ ...f.options, kind: 'native' }), /invalid version, profile, or checksums/);
+  assert.deepEqual(f.calls, []);
 });
 
 test('extracts a release location only when it belongs to the publishing repository', async (t) => {
@@ -217,6 +268,121 @@ test('an existing different metadata asset is rejected before uploading a missin
   f.state.existingMetadata = Buffer.from('different metadata');
   await assert.rejects(publish(f.options), /different bytes/);
   assert.deepEqual(f.calls.map(([name]) => name), ['lookup', 'list', 'download']);
+});
+
+test('test-only replacement removes the sidecar first and uploads the verified pair', async (t) => {
+  const f = await fixture(t);
+  f.state.release = { id: 1 };
+  f.state.assets = [f.asset, f.metadataAsset];
+  f.state.existingBytes = Buffer.from('old archive');
+  f.state.existingMetadata = Buffer.from('old metadata');
+  const result = await publish({ ...f.options, replaceAssetsTestOnly: true });
+  assert.equal(result.alreadyPresent, false);
+  assert.equal(f.pubDevCalls.length, 1);
+  assert.equal(f.pubDevCalls[0][0], 'https://pub.dev/api/packages/dart_wellen/versions/0.1.2');
+  assert.equal(f.pubDevCalls[0][1].redirect, 'manual');
+  assert.equal(f.pubDevCalls[0][1].cache, 'no-store');
+  assert.deepEqual(f.calls.map(([name]) => name), [
+    'lookup', 'list', 'download', 'download', 'delete', 'delete', 'upload', 'upload',
+  ]);
+  assert.deepEqual(f.calls.filter(([name]) => name === 'delete').map(([, o]) => o.asset_id), [3, 2]);
+  assert.deepEqual(f.calls.filter(([name]) => name === 'upload').map(([, o]) => o.name),
+    [f.asset.name, f.metadataAsset.name]);
+  f.calls.length = 0;
+  assert.equal((await publish({ ...f.options, replaceAssetsTestOnly: true })).alreadyPresent, true);
+  assert.deepEqual(f.calls.map(([name]) => name), ['lookup', 'list', 'download', 'download']);
+  assert.equal(f.pubDevCalls.length, 1);
+});
+
+test('test-only replacement fails closed for published or unconfirmed versions', async (t) => {
+  for (const [status, error, expected] of [
+    [200, undefined, /already published/],
+    [403, undefined, /HTTP 403/],
+    [500, undefined, /HTTP 500/],
+    [302, undefined, /HTTP 302/],
+    [undefined, new Error('network unavailable'), /network unavailable/],
+    [undefined, new Error('request timed out'), /request timed out/],
+  ]) {
+    await t.test(String(status ?? error.message), async (child) => {
+      const f = await fixture(child);
+      f.state.release = { id: 1 };
+      f.state.assets = [f.asset, f.metadataAsset];
+      f.state.existingBytes = Buffer.from('old archive');
+      f.state.pubDevStatus = status;
+      f.state.pubDevError = error;
+      await assert.rejects(publish({ ...f.options, replaceAssetsTestOnly: true }), expected);
+      assert.equal(f.pubDevCalls.length, 1);
+      assert.equal(f.calls.some(([name]) => name === 'delete' || name === 'upload'), false);
+      assert.deepEqual(f.state.assets, [f.asset, f.metadataAsset]);
+    });
+  }
+});
+
+test('test-only retry with missing assets requires unpublished confirmation', async (t) => {
+  const f = await fixture(t);
+  f.state.release = { id: 1 };
+  f.state.assets = [f.asset];
+  f.state.pubDevStatus = 200;
+  await assert.rejects(publish({ ...f.options, replaceAssetsTestOnly: true }), /already published/);
+  assert.equal(f.calls.some(([name]) => name === 'upload'), false);
+});
+
+test('test-only replacement repairs metadata alone and preserves identical archive', async (t) => {
+  const f = await fixture(t);
+  f.state.release = { id: 1 };
+  f.state.assets = [f.asset, f.metadataAsset];
+  f.state.existingMetadata = Buffer.from('old metadata');
+  await publish({ ...f.options, replaceAssetsTestOnly: true });
+  assert.deepEqual(f.calls.filter(([name]) => name === 'delete').map(([, o]) => o.asset_id), [3]);
+  assert.deepEqual(f.calls.filter(([name]) => name === 'upload').map(([, o]) => o.name),
+    [f.metadataAsset.name]);
+});
+
+test('replacement failures propagate and a retry repairs a partially replaced pair', async (t) => {
+  const f = await fixture(t);
+  f.state.release = { id: 1 };
+  f.state.assets = [f.asset, f.metadataAsset];
+  f.state.existingBytes = Buffer.from('old archive');
+  f.state.existingMetadata = Buffer.from('old metadata');
+  f.state.uploadError = new Error('upload failed');
+  await assert.rejects(publish({ ...f.options, replaceAssetsTestOnly: true }), /upload failed/);
+  assert.deepEqual(f.state.assets, []);
+  f.state.uploadError = undefined;
+  await publish({ ...f.options, replaceAssetsTestOnly: true });
+  assert.deepEqual(f.state.assets.map((item) => item.name), [f.asset.name, f.metadataAsset.name]);
+});
+
+test('a failed sidecar upload leaves no stale metadata and retry completes it', async (t) => {
+  const f = await fixture(t);
+  f.state.release = { id: 1 };
+  f.state.assets = [f.asset, f.metadataAsset];
+  f.state.existingBytes = Buffer.from('old archive');
+  f.state.uploadError = new Error('sidecar upload failed');
+  f.state.failUploadName = f.metadataAsset.name;
+  await assert.rejects(publish({ ...f.options, replaceAssetsTestOnly: true }), /sidecar upload failed/);
+  assert.deepEqual(f.state.assets.map((item) => item.name), [f.asset.name]);
+  f.state.uploadError = undefined;
+  await publish({ ...f.options, replaceAssetsTestOnly: true });
+  assert.deepEqual(f.state.assets.map((item) => item.name), [f.asset.name, f.metadataAsset.name]);
+});
+
+test('a failed delete aborts before uploading and propagates the error', async (t) => {
+  const f = await fixture(t);
+  f.state.release = { id: 1 };
+  f.state.assets = [f.asset, f.metadataAsset];
+  f.state.existingBytes = Buffer.from('old archive');
+  f.state.deleteError = new Error('delete failed');
+  await assert.rejects(publish({ ...f.options, replaceAssetsTestOnly: true }), /delete failed/);
+  assert.deepEqual(f.state.assets, [f.asset, f.metadataAsset]);
+  assert.equal(f.calls.some(([name]) => name === 'upload'), false);
+});
+
+test('invalid replacement option and corrupt artifacts fail before GitHub access', async (t) => {
+  const f = await fixture(t);
+  await assert.rejects(publish({ ...f.options, replaceAssetsTestOnly: 'true' }), /must be a boolean/);
+  await fs.writeFile(f.archivePath, 'corrupt');
+  await assert.rejects(publish({ ...f.options, replaceAssetsTestOnly: true }), /SHA-256 differs/);
+  assert.deepEqual(f.calls, []);
 });
 
 test('publication rejects invalid metadata and URLs before contacting GitHub', async (t) => {

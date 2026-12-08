@@ -63,10 +63,15 @@ It never uploads packages or artifacts and never commits, tags, pushes, merges,
 rebases, or rewrites package versions. Full tests and Pana remain independent
 local opt-ins. The manually dispatched **Release Checks** workflow runs the
 same preparation in CI with independent test and Pana inputs. Release Checks
-is not triggered by branch pushes. Its optional manual-dispatch
+is not triggered by branch pushes. It requires a dispatch from `main` and a
+successful **General** push run for the exact dispatched commit before any
+multi-host builds start. Its optional manual-dispatch
 `publish_bundle` input enables a separate CI job that publishes only the
 verified bridge bundle to the pinned GitHub release URL. It defaults to off;
-it does not publish Pub packages, Pages, Linux archives, or VSIX packages.
+it requires selecting `dart_wellen` or `both` and does not publish Pub
+packages, Pages, Linux archives, or VSIX packages. The separate
+`replace_assets_test_only` option also defaults to off and requires
+`publish_bundle`.
 
 The no-argument default prepares only `dart_wellen`. This avoids implying that
 the root package is release-ready before its first hosted dependency exists.
@@ -76,18 +81,19 @@ After `dart_wellen` is published, select `rohd_wave_viewer` explicitly.
 
 Publish the two packages in dependency order:
 
-1. Run preparation and required CI for `dart_wellen`.
-2. Manually publish `dart_wellen` from its package directory.
-3. Wait until the exact version is visible on pub.dev.
-4. Verify availability with:
+1. Follow the [GitHub-first release procedure](#dart_wellen-github-first-release)
+   and manually publish `dart_wellen` from its package directory.
+2. Wait until the exact version is visible on pub.dev.
+3. Verify availability with:
 
    ```bash
    dart pub cache add dart_wellen --version <version>
    ```
 
-5. Run preparation and required CI for `rohd_wave_viewer`. Its hosted-only
-   resolution must now pass.
-6. Stage the embedding package without its independently published bridge:
+4. Run preparation and required CI for `rohd_wave_viewer`. Its hosted-only
+   resolution must now pass; ensure the local `main` commit still matches the
+   successful Release Checks run.
+5. Stage the embedding package without its independently published bridge:
 
    ```bash
    bash tool/stage_hosted_viewer.sh
@@ -95,7 +101,8 @@ Publish the two packages in dependency order:
    flutter pub publish --dry-run
    ```
 
-   Manually publish from that staging directory, not the workspace root.
+   After reviewing the dry run, manually run `flutter pub publish` from that
+   staging directory, not the workspace root.
    The helper refuses an existing destination to prevent stale publication
    files; choose a new destination for a subsequent staging run.
 
@@ -103,12 +110,111 @@ The exact `flutter_rust_bridge` constraint intentionally matches the generated
 Dart/Rust bridge version. Preparation narrowly recognizes Pub's corresponding
 single-version warning; any additional publication warning still fails.
 
-Publishing `dart_wellen` distributes its Dart API, generated bindings, and
-matching JavaScript/WebAssembly runtime under `web/pkg`, including license
-notices. Native applications must additionally stage the matching native library.
+Publishing `dart_wellen` distributes its Dart API, generated bindings, matching
+JavaScript/WebAssembly runtime under `web/pkg`, and prebuilt Linux x64 and
+macOS arm64/x64 libraries, including license notices. Native applications stage
+the appropriate matching library using the package's `native_artifacts.py`.
 Hosts that embed
 `EmbeddedWaveViewer` with their own `SignalWaveformApi` do not initialize the
 Wellen bridge.
+
+## dart_wellen GitHub-First Release
+
+The GitHub release makes the CI-built bridge available for testing before the
+irreversible pub.dev publication. The release is public immediately; it is not
+a private staging area. Neither CI workflow publishes a Pub package.
+
+1. Merge the release commit and require **General** to pass for that commit.
+   Check that the `dart_wellen` version and the checked-in web release URL
+   identify the intended version.
+2. On GitHub, open **Actions → Release Checks → Run workflow** and select
+   `main` at that exact release commit. Select `dart_wellen`; choose whether
+   to run the optional full tests and Pana checks; check **Publish the verified
+   versioned dart_wellen bridge bundle to GitHub Releases** (`publish_bundle`);
+   and click **Run workflow**. The workflow must exist on the default branch
+   for the manual-dispatch control to appear. Leave `replace_assets_test_only`
+   off except for the explicitly described pre-Pub testing case below.
+3. Wait for all jobs to succeed. The run summary links to the web and native
+   assets and records their checksums and source commit. Confirm that the
+   `dart-wellen-<version>` release has both archives and their `.json`
+   sidecars, and test a Git consumer as described in
+   [Git Dependency Release Test](#git-dependency-release-test). Include the
+   relevant native and web platforms in release validation.
+4. On the publishing machine, pull `main` and create a **fresh** detached
+   worktree at the exact successful Release Checks commit. Stop if `main` has
+   advanced since that run; run Release Checks again for the new commit. A
+   fresh worktree prevents ignored files from an older build or release from
+   being reused.
+
+   ```bash
+   git switch main
+   git pull --ff-only
+   git rev-parse HEAD # Compare with the successful Release Checks commit
+   git worktree add --detach ../dart-wellen-publish HEAD
+   cd ../dart-wellen-publish
+   ```
+
+5. Install the exact GitHub release assets, without rebuilding, and check that
+   both build manifests name the checked-out commit. The installers verify the
+   package and bridge versions, inventories and checksums; this additional
+   check prevents publishing artifacts from a different source commit.
+
+   ```bash
+   python3 packages/dart_wellen/tool/bridge_artifacts.py install
+   python3 packages/dart_wellen/tool/native_artifacts.py install
+   python3 - <<'PY'
+   import json
+   from pathlib import Path
+   import subprocess
+
+   commit = subprocess.check_output(
+       ["git", "rev-parse", "HEAD"], text=True
+   ).strip()
+   for name in ("bridge_artifacts.build.json", "native_artifacts.build.json"):
+       manifest = json.loads(
+           (Path("packages/dart_wellen/tool") / name).read_text()
+       )
+       if manifest.get("source_commit") != commit:
+           raise SystemExit(f"{name} does not match release commit {commit}")
+   print(f"Both artifact manifests match {commit}")
+   PY
+   ```
+
+   Confirm this commit is also the successful Release Checks run's commit. If
+   anything does not match, stop; do not rebuild or publish the package.
+6. From that worktree, inspect the Pub dry-run inventory and publish manually
+   using the authorized publisher account:
+
+   ```bash
+   cd packages/dart_wellen
+   dart pub publish --dry-run
+   # After reviewing the output and resolving unexpected warnings:
+   dart pub publish
+   ```
+
+   The inventory must include the generated Dart bindings, web runtime and
+   licenses, both build manifests, and Linux x64 and macOS arm64/x64 native
+   libraries. The exact Flutter Rust Bridge dependency warning described above
+   is intentional. Do not run local release preparation between installation
+   and publication: it rebuilds artifacts instead of using the tested bytes.
+
+If GitHub assets are wrong, stop before Pub publication. By default the workflow
+refuses to replace differing assets. Only for testing before the version is
+published to pub.dev, a maintainer may explicitly enable
+`replace_assets_test_only` with `publish_bundle`; this can replace differing
+public archives and sidecars after checksum and commit validation. The workflow
+checks pub.dev before a test-only upload or replacement: only HTTP 404 for the
+exact version permits it; HTTP 200, any other response, or a network failure
+stops the run. Missing assets are also checked to protect retries of interrupted
+replacements. The check is not atomic with pub.dev publication, so maintainers
+must prevent concurrent publication and replacement.
+Replacement can temporarily leave assets unavailable or incomplete, and can
+break consumers or cached checksums; use a new version if the release may have
+been used. A failed run must be retried and all four assets and their source
+commits verified before publication. Reruns can produce different bytes even
+for the same commit. **Never replace GitHub release assets after publication
+to pub.dev.** Pub.dev packages are immutable; correct mistakes with a new
+version.
 
 ### Consumer Web Artifacts: Local, Git, and Hosted
 
@@ -117,7 +223,7 @@ After producing a validated bridge release set, prepare its consumer package:
 
 ```bash
 make consumer-artifacts \
-   BRIDGE_RELEASE_URL=https://github.com/intel/rohd-wave-viewer/releases/download/dart-wellen-0.1.3/dart_wellen-0.1.3-web.tar.gz
+   BRIDGE_RELEASE_URL=https://github.com/intel/rohd-wave-viewer/releases/download/dart-wellen-0.1.4/dart_wellen-0.1.4-web.tar.gz
 ```
 
 Use the selected package's version in the URL; it is not the bridge version.
@@ -147,8 +253,8 @@ The canonical contract points to
 `intel/rohd-wave-viewer` and must name the same repository as the publication
 workflow. A fork that publishes a bundle must commit a matching versioned fork
 URL on its own branch and must not merge that fork-specific contract upstream.
-General and Release Checks validate the contract against their repository
-before building artifacts. Set `BRIDGE_RELEASE_URL` explicitly when changing
+Publishing Release Checks validate the contract against their repository
+before publication. Set `BRIDGE_RELEASE_URL` explicitly when changing
 the package version; it also overrides the saved URL when selecting a different
 release for that version.
 The **General** workflow runs validation for every push, including `main`.
@@ -157,8 +263,8 @@ commit-addressed `artifacts` branch for the checked commit. Development
 consumers can download that payload by selecting CI source mode, which verifies
 that the payload commit matches their resolved Git dependency. General never
 creates a GitHub Release.
-After General succeeds, manually dispatch
-**Release Checks** for `dart_wellen` with `publish_bundle` enabled. The
+After General succeeds for the exact main commit, manually dispatch
+**Release Checks** from `main` for `dart_wellen` with `publish_bundle` enabled. The
 publication job runs only after all selected checks succeed, matches build
 metadata to the source contract and checked-out commit, and rechecks the
 archive SHA-256 before contacting GitHub.
@@ -169,13 +275,41 @@ uploads the archive plus its JSON checksum sidecar. A package version with a
 SemVer prerelease suffix creates a GitHub prerelease; every other package
 version creates a regular release without changing the repository's latest
 release. The publication job is the only job given `contents: write`. It
-never moves an existing tag or replaces an asset with different bytes.
+never moves an existing tag and refuses differing assets unless the explicit
+pre-pub.dev `replace_assets_test_only` option is enabled.
 Neither General nor Release Checks publishes to pub.dev.
 
+Release Checks builds both macOS libraries on their native runners and the
+Linux x64 library on Ubuntu 22.04 (glibc 2.35). Each runner checks the actual bridge
+content hash against its generated bindings and records the source commit.
+Preparation verifies those records, packages the native binaries and their
+checksums, and includes them in the Pub dry run. The same release job publishes
+a separate `dart_wellen-<version>-native.tar.gz` and JSON sidecar, immutable
+by default, without changing the existing web bundle inventory.
+
+For local release preparation, provide the same three runner-validated
+collections in `build/native-collection` (or set `DART_WELLEN_NATIVE_INPUTS`).
+On macOS, set `MAKE=gmake` when invoking `tool/prepare_release.sh`.
+Collect each library on its matching host with:
+
+```bash
+python3 packages/dart_wellen/tool/native_artifacts.py collect \
+  --platform <linux-x64|macos-arm64|macos-x64> \
+  --binary <native-library> --output <collection-directory>
+```
+
+All three collections must come from the release source commit. A hosted
+package verifies the included native files offline. Git consumers stage the
+same files from the versioned native archive. The Git release bundles must be
+published before the Pub package.
+
+To publish the tested files, follow the
+[GitHub-first release procedure](#dart_wellen-github-first-release).
+
 The immutable release URL is verified against the repository only when
-`publish_bundle` is enabled. General CI and non-publishing Release Checks can
-therefore validate fork or feature branches whose checked-in release contract
-continues to reference the canonical Intel release location.
+`publish_bundle` is enabled. General CI can validate fork or feature branches
+whose checked-in release contract continues to reference the canonical Intel
+release location; non-publishing Release Checks still require `main`.
 
 Consumer installation, after Pub selects the package, is:
 
@@ -208,41 +342,24 @@ or versions, not maintain an independent bridge pin or vendored WASM copy.
 ### Git Dependency Release Test
 
 Git dependencies are supported only after the selected package version has a
-matching versioned bridge release:
+matching versioned bridge release. After creating that release as described
+above:
 
-1. In the producer checkout, prepare the existing validated bridge outputs
-   with the archive URL from the checked-in contract. This command packages
-   existing files; it does not compile Rust or a viewer application:
-
-   ```bash
-   python3 packages/dart_wellen/tool/bridge_artifacts.py prepare \
-       --release-url https://github.com/intel/rohd-wave-viewer/releases/download/dart-wellen-0.1.3/dart_wellen-0.1.3-web.tar.gz
-   ```
-
-2. Review, sign, commit, and push the installer, manifest, packaging rules,
-   tests, documentation, and hosted workspace lockfile. Keep the package's
-   release contract canonical.
-   Do not commit local-path lockfile entries, generated bindings, `web/pkg`,
-   generated `bridge_artifacts.build.json`, or the bundle.
-   This procedure does not perform commits or pushes automatically.
-3. Require General to pass for that commit, then dispatch **Release Checks**
-   with `package: dart_wellen` and `publish_bundle: true`. This creates the
-   matching `dart-wellen-<package-version>` release. Publish the Dart package
-   to pub.dev separately when a hosted release is required.
-4. In the embedding app, select **both** `rohd_wave_viewer` at repository
+1. In the embedding app, select **both** `rohd_wave_viewer` at repository
    root and `dart_wellen` at `packages/dart_wellen` from the same repository
    URL and versioned release tag or commit. A package's own
    `dependency_overrides` do not propagate to its consumers, so overriding
    only the root viewer is insufficient while its hosted `dart_wellen`
    dependency is unpublished.
-5. Run Pub, then the resolved `dart_wellen` installer. A clean Git checkout
-   lacks generated bindings and WASM; the installer downloads the matching
-   versioned bundle and validates its hashes before the host compiles. If Pub
-   still locks the previous release, explicitly upgrade `rohd_wave_viewer` and
+2. Run Pub, then the resolved `dart_wellen` web and native installers. A clean
+   Git checkout lacks generated bindings, WASM and native binaries; the
+   installers download the matching versioned bundles and validate their hashes.
+   Stage the appropriate native library for the host application. If Pub still
+   locks the previous release, explicitly upgrade `rohd_wave_viewer` and
    `dart_wellen` together, then check `resolved-ref`.
 
 Success requires Pub's package configuration to identify Git-cache locations
-for both packages, a real versioned-bundle download on the first installation,
+for both packages, real versioned-bundle downloads on the first installation,
 verified runtime checksums, and successful host startup. A subsequent install
 should verify the cached files without downloading or compiling anything.
 

@@ -185,14 +185,14 @@ verify_root_hosted_resolution() {
 }
 
 run_complete_tests() {
-  make -C "$repo_root" test
-  make -C "$repo_root" rust-test
-  make -C "$repo_root" browser-test
+  "${MAKE:-make}" -C "$repo_root" test
+  "${MAKE:-make}" -C "$repo_root" rust-test
+  "${MAKE:-make}" -C "$repo_root" browser-test
 }
 
 run_pana() {
   PATH="$PATH:${PUB_CACHE:-$HOME/.pub-cache}/bin" \
-    make -C "$repo_root" pana
+    "${MAKE:-make}" -C "$repo_root" pana
 }
 
 run_pub_dry_run() {
@@ -224,6 +224,18 @@ run_pub_dry_run() {
     grep -Eq 'frb_generated(\.io|\.web)?\.dart|wellen_bridge(_bg\.wasm|\.js)' "$output"; then
     echo 'rohd_wave_viewer archive duplicates independently published bridge artifacts.' >&2
     return 1
+  fi
+  if [[ "$package" == dart_wellen ]] &&
+    [[ -f "$repo_root/packages/dart_wellen/tool/native_artifacts.py" ]]; then
+    local dylib_count
+    dylib_count="$(grep -Fc 'libwellen_bridge.dylib' "$output" || true)"
+    if [[ "$dylib_count" != 2 ]] ||
+      ! grep -Fq 'libwellen_bridge.so' "$output" ||
+      ! grep -Fq 'native_artifacts.build.json' "$output" ||
+      ! grep -Fq 'native_artifacts.py' "$output"; then
+      echo 'dart_wellen publication inventory is missing native artifacts or metadata.' >&2
+      return 1
+    fi
   fi
 
   if [[ "$status" -eq 0 ]]; then
@@ -289,7 +301,7 @@ for package in "${packages[@]}"; do
       exit 2
       ;;
   esac
-  if [[ " ${selected_packages[*]} " != *" $package "* ]]; then
+  if [[ " ${selected_packages[*]-} " != *" $package "* ]]; then
     selected_packages+=("$package")
   fi
 done
@@ -330,9 +342,9 @@ if [[ "$validate_only" == true ]]; then
   exit 0
 fi
 
-run_stage 'Generate Flutter Rust Bridge bindings' make -C "$repo_root" dart
-run_stage 'Build native Wellen bridge' make -C "$repo_root" rust-native
-run_stage 'Build WebAssembly Wellen bridge' make -C "$repo_root" wasm
+run_stage 'Generate Flutter Rust Bridge bindings' "${MAKE:-make}" -C "$repo_root" dart
+run_stage 'Build native Wellen bridge' "${MAKE:-make}" -C "$repo_root" rust-native
+run_stage 'Build WebAssembly Wellen bridge' "${MAKE:-make}" -C "$repo_root" wasm
 run_stage 'Validate matching bridge release set' \
   "$script_dir/verify_bridge_release.sh"
 bridge_version="$(manifest_value "$repo_root/packages/dart_wellen/pubspec.yaml" version)"
@@ -356,6 +368,11 @@ bridge_release_url="${bridge_release_url:-https://github.com/intel/rohd-wave-vie
 run_stage 'Package dart_wellen consumer artifacts' \
   python3 "$repo_root/packages/dart_wellen/tool/bridge_artifacts.py" prepare \
     --release-url "$bridge_release_url"
+if [[ -f "$repo_root/packages/dart_wellen/tool/native_artifacts.py" ]]; then
+  run_stage 'Package verified native bridge artifacts' \
+    python3 "$repo_root/packages/dart_wellen/tool/native_artifacts.py" prepare \
+      --inputs "${DART_WELLEN_NATIVE_INPUTS:-$repo_root/build/native-collection}"
+fi
 
 for package in "${selected_packages[@]}"; do
   run_stage "$package dependency resolution, formatting, and analysis" \

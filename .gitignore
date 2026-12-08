@@ -6,9 +6,11 @@
 *.vsix
 .DS_Store
 .atom/
+.build/
 .buildlog/
 .history
 .svn/
+.swiftpm/
 migrate_working_dir/
 *~
 
@@ -59,6 +61,15 @@ app.*.map.json
 /android/app/profile
 /android/app/release
 
+# macOS Flutter and Xcode build output
+/macos/Flutter/ephemeral/
+/macos/Pods/
+/macos/build/
+/macos/DerivedData/
+/macos/**/xcuserdata/
+/macos/**/*.xcuserstate
+/macos/**/*.xcresult/
+
 # Let individual users select devtools options they like
 devtools_options.yaml
 rust/wellen_bridge/target
@@ -67,6 +78,8 @@ rust/wellen_bridge/src/frb_generated.rs
 packages/dart_wellen/lib/src/rust/
 packages/dart_wellen/web/pkg/
 packages/dart_wellen/tool/bridge_artifacts.build.json
+packages/dart_wellen/native/
+packages/dart_wellen/tool/native_artifacts.build.json
 __pycache__/
 packages/wellen_bridge/**/*generated.*
 

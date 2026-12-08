@@ -12,6 +12,43 @@ on:
 permissions: {}
 
 jobs:
+  macos-checks:
+    name: macOS (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.2'
+          cache: true
+      - name: Install GNU Make
+        run: command -v gmake || brew install make
+      - name: Install Rust toolchain
+        run: tool/gh_actions/install_rust_1_92.sh
+      - name: Resolve workspace dependencies
+        run: flutter pub get --enforce-lockfile
+      - name: Test workspace and Rust bridge
+        run: |
+          gmake test
+          gmake rust-test
+      - name: Build macOS application
+        run: |
+          gmake macos-debug macos-release
+          codesign --verify --deep --strict build/macos/Build/Products/Release/rohd_wave_viewer.app
+      - name: Smoke-test relocated macOS applications
+        run: |
+          python3 tool/gh_actions/test_macos_bundle.py \
+            build/macos/Build/Products/Debug/rohd_wave_viewer.app
+          python3 tool/gh_actions/test_macos_bundle.py \
+            build/macos/Build/Products/Release/rohd_wave_viewer.app
+
   run-checks:
     name: Run Checks
     permissions: {}
@@ -55,7 +92,9 @@ jobs:
       - name: Test bridge artifact installation and publication
         run: |
           python3 tool/test/bridge_artifacts_test.py
+          python3 tool/test/native_artifacts_test.py
           node --test tool/test/publish_bridge_artifacts_test.cjs
+          node --test tool/test/verify_release_gate_test.cjs
 
       - name: Install native build tools
         run: tool/gh_actions/install_build_tools.sh

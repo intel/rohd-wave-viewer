@@ -36,12 +36,9 @@ for JS_FILE in "${JS_FILES[@]}"; do
 
     echo "[patch_wasm_js] Patching $JS_FILE..."
     
-    # Backup original
-    cp "$JS_FILE" "${JS_FILE}.bak"
-    
     # Replace the table.grow(4) pattern with try/catch wrapper
     # The original pattern is: const offset = table.grow(4);
-    sed -i 's/const offset = table\.grow(4);/let offset; try { offset = table.grow(4); } catch (e) { console.warn("Table.grow(4) failed, using fallback:", e.message); offset = table.length - 4; }/g' "$JS_FILE"
+    sed -i.bak 's/const offset = table\.grow(4);/let offset; try { offset = table.grow(4); } catch (e) { console.warn("Table.grow(4) failed, using fallback:", e.message); offset = table.length - 4; }/g' "$JS_FILE"
     
     # Verify patch was applied
     if grep -q "Table.grow.*failed, using fallback" "$JS_FILE"; then

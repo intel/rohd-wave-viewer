@@ -35,7 +35,7 @@ cat >"$work_dir/vscode-extension/package.json" <<'JSON'
 JSON
 
 extension_version="$(
-  make --no-print-directory -C "$work_dir" -pn 2>/dev/null |
+  "${MAKE:-make}" --no-print-directory -C "$work_dir" -pn 2>/dev/null |
     sed -n 's/^PKG_VERSION := //p' |
     head -n 1
 )"
@@ -86,13 +86,13 @@ touch -t 200001010001 \
   "$work_dir/build/web/index.html" \
   "$local_config"
 
-if ! make --no-print-directory -C "$work_dir" -q web; then
+if ! "${MAKE:-make}" --no-print-directory -C "$work_dir" -q web; then
   echo "error: unchanged Flutter web inputs should reuse existing output." >&2
-  make --no-print-directory -C "$work_dir" -n web >&2
+  "${MAKE:-make}" --no-print-directory -C "$work_dir" -n web >&2
   exit 1
 fi
 
-reuse_output="$(make --no-print-directory -C "$work_dir" extension-web)"
+reuse_output="$("${MAKE:-make}" --no-print-directory -C "$work_dir" extension-web)"
 if [[ "$reuse_output" != *"Reusing existing Flutter release/WASM web build..."* ]] ||
   [[ "$reuse_output" == *"Building Flutter web"* ]]; then
   echo "error: extension packaging should reuse unchanged Flutter web output." >&2
@@ -101,7 +101,7 @@ if [[ "$reuse_output" != *"Reusing existing Flutter release/WASM web build..."* 
 fi
 
 set +e
-make --no-print-directory -C "$work_dir" -q web \
+"${MAKE:-make}" --no-print-directory -C "$work_dir" -q web \
   FLUTTER_WEB_BUILD_ARGS="$pages_args"
 status=$?
 set -e
@@ -115,14 +115,14 @@ printf 'mode=release\nwasm=1\nargs=%s\n' "$pages_args" >"$pages_config"
 touch -t 200001010002 \
   "$work_dir/build/web/index.html" \
   "$pages_config"
-if ! make --no-print-directory -C "$work_dir" -q web \
+if ! "${MAKE:-make}" --no-print-directory -C "$work_dir" -q web \
   FLUTTER_WEB_BUILD_ARGS="$pages_args"; then
   echo "error: unchanged Pages build arguments should reuse output." >&2
   exit 1
 fi
 
 set +e
-make --no-print-directory -C "$work_dir" -q web
+"${MAKE:-make}" --no-print-directory -C "$work_dir" -q web
 status=$?
 set -e
 if [[ "$status" -ne 1 ]]; then
@@ -138,7 +138,7 @@ touch -t 200001010003 \
 
 touch -t 200001010004 "$work_dir/assets/help/wave_viewer_help.md"
 set +e
-make --no-print-directory -C "$work_dir" -q web
+"${MAKE:-make}" --no-print-directory -C "$work_dir" -q web
 status=$?
 set -e
 if [[ "$status" -ne 1 ]]; then
@@ -149,7 +149,7 @@ fi
 touch -t 200001010005 \
   "$work_dir/build/web/index.html" \
   "$local_config"
-if ! make --no-print-directory -C "$work_dir" -q web; then
+if ! "${MAKE:-make}" --no-print-directory -C "$work_dir" -q web; then
   echo "error: refreshed Flutter web output should be reusable." >&2
   exit 1
 fi

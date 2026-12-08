@@ -24,7 +24,7 @@ Add the package to a Dart or Flutter package:
 
 ```yaml
 dependencies:
-  dart_wellen: ^0.1.3
+  dart_wellen: ^0.1.4
 ```
 
 The package owns its bridge version and matching artifacts. Prepared local
@@ -62,7 +62,24 @@ retain an older runtime when changing dependency sources.
 The packaged WASM profile is explicitly `release`, independent of whether the
 embedding Flutter application runs in debug or release mode.
 
-Native applications additionally need a matching native library. The package
+The package also contains prebuilt Linux x64 (glibc 2.35 or newer) and macOS
+arm64/x64 native libraries. Stage the selected library into the consuming
+application:
+
+```bash
+python3 <resolved-dart_wellen-root>/tool/native_artifacts.py stage \
+  --platform macos-arm64 --destination <app>/Contents/Frameworks
+```
+
+Use `macos-x64` for Intel macOS or `linux-x64` for Linux (stage into the
+application bundle's `lib` directory). On macOS, stage and sign the library
+before signing the app. For standalone Dart or other layouts, set
+`DART_WELLEN_LIBRARY` to the staged library's absolute path. An explicitly
+selected library that cannot be loaded is an error.
+
+Hosted packages verify the included libraries offline. Git dependencies use a
+separate checksummed native archive from the selected version's GitHub Release.
+Unsupported platforms require a separately built matching bridge. The package
 requires Dart 3.9.2 or newer. Artifact production belongs to this repository,
 never an embedding application's build.
 See the [consumer artifact release procedure](../../doc/RELEASES.md#consumer-web-artifacts-local-git-and-hosted).
@@ -79,8 +96,7 @@ cd packages/dart_wellen
 dart run example/main.dart /path/to/waveform.vcd
 ```
 
-For other native deployments, provide the matching native library as described
-above; the published package does not include it.
+For other native deployments, stage the packaged library as described above.
 
 ## Reading a Waveform
 
