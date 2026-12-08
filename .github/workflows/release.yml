@@ -48,13 +48,7 @@ jobs:
       - name: Install Rust toolchain
         run: tool/gh_actions/install_rust_1_92.sh
       - name: Build and verify native bridge
-        run: |
-          flutter pub get --enforce-lockfile
-          make rust-native
-          python3 packages/dart_wellen/tool/native_artifacts.py collect \
-            --platform linux-x64 \
-            --binary rust/wellen_bridge/target/release/libwellen_bridge.so \
-            --output build/native-collection
+        run: bash tool/collect_native_artifact.sh linux-x64
       - uses: actions/upload-artifact@v6
         with:
           name: dart-wellen-native-linux-x64
@@ -88,13 +82,7 @@ jobs:
       - name: Build and verify native bridge
         env:
           NATIVE_PLATFORM: ${{ matrix.platform }}
-        run: |
-          flutter pub get --enforce-lockfile
-          gmake rust-native
-          python3 packages/dart_wellen/tool/native_artifacts.py collect \
-            --platform "$NATIVE_PLATFORM" \
-            --binary rust/wellen_bridge/target/release/libwellen_bridge.dylib \
-            --output build/native-collection
+        run: bash tool/collect_native_artifact.sh "$NATIVE_PLATFORM"
       - uses: actions/upload-artifact@v6
         with:
           name: dart-wellen-native-${{ matrix.platform }}
@@ -268,4 +256,8 @@ jobs:
               .addRaw(`\n\nSHA-256: \`${result.sha256}\`\n`)
               .addLink('Download native bundle', native.assetUrl)
               .addRaw(`\n\nSHA-256: \`${native.sha256}\`\n`)
+              .addHeading('Next: manual pub.dev release')
+              .addRaw(`Test the Git release and verify both artifact manifests against commit \`${context.sha}\`. `)
+              .addRaw('Publish to pub.dev locally only after reviewing the package dry run.\n\n')
+              .addLink('Release instructions', `https://github.com/${context.repo.owner}/${context.repo.repo}/blob/${context.sha}/doc/RELEASES.md#dart_wellen-github-first-release`)
               .write();

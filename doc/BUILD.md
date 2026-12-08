@@ -103,6 +103,14 @@ make vsix
 make package
 ```
 
+For the same host-native build and validation used by the release workflow,
+run `bash tool/collect_native_artifact.sh` from a clean checkout. It writes the
+library and provenance metadata to `build/native-collection/`; an optional
+platform and output directory may be supplied. The platform must match the
+host, because validation loads the library. A complete release requires the
+collected Linux x64, macOS arm64, and macOS x64 artifacts; a single-host
+collection is not a complete release package.
+
 The macOS bundle smoke test loads VCD, FST, and GHW fixtures from a relocated
 copy and checks that removing the bundled bridge causes an explicit failure.
 CI runs it for both debug and release builds on Apple Silicon and Intel.
