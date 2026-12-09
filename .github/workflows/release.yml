@@ -38,7 +38,7 @@ permissions: {}
 jobs:
   release-gate:
     name: Require main and successful General
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.repository_owner == 'intel' && 'intel-ubuntu-latest' || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       actions: read
@@ -76,7 +76,7 @@ jobs:
   native-linux:
     name: Build native bridge (linux-x64)
     needs: release-gate
-    runs-on: ubuntu-22.04
+    runs-on: ${{ github.repository_owner == 'intel' && 'intel-ubuntu-latest' || 'ubuntu-latest' }}
     timeout-minutes: 90
     permissions:
       contents: read
