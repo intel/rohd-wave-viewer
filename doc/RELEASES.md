@@ -288,8 +288,11 @@ pre-pub.dev `replace_assets_test_only` option is enabled.
 Neither General nor Release Checks publishes to pub.dev.
 
 Release Checks builds both macOS libraries on their native runners and the
-Linux x64 library on Ubuntu 22.04 (glibc 2.35). Each runner checks the actual bridge
-content hash against its generated bindings and records the source commit.
+Linux x64 library on `intel-ubuntu-latest` for the Intel repository or
+`ubuntu-latest` elsewhere. Each runner checks the actual bridge content hash
+against its generated bindings and records the source commit. The Linux
+artifact's glibc 2.35 compatibility must be verified separately on Ubuntu
+22.04; the runner's native checks do not establish that baseline.
 Preparation verifies those records, packages the native binaries and their
 checksums, and includes them in the Pub dry run. The same release job publishes
 a separate `dart_wellen-<version>-native.tar.gz` and JSON sidecar, immutable
