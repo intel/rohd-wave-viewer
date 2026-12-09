@@ -10,9 +10,11 @@ async function verifyReleaseGate({ github, context, packageName, publishBundle, 
       || typeof publishBundle !== 'boolean' || typeof replaceAssets !== 'boolean') {
     throw new Error('Invalid release options.');
   }
-  if ((replaceAssets && !publishBundle)
-      || (publishBundle && packageName === 'rohd_wave_viewer')) {
-    throw new Error('Asset replacement requires publication, which requires dart_wellen selection.');
+  if (replaceAssets && !publishBundle) {
+    throw new Error('replace_assets_test_only requires publish_bundle; disable replacement for build-only runs.');
+  }
+  if (publishBundle && packageName === 'rohd_wave_viewer') {
+    throw new Error('publish_bundle publishes dart_wellen bridge assets; select dart_wellen or both, or disable publish_bundle.');
   }
   const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
     ...context.repo,
