@@ -109,7 +109,10 @@ def collect(package, repository, platform, binary, output):
         check=True, capture_output=True, text=True,
     )
     if status.stdout:
-        raise ValueError("Native artifact production requires a clean source checkout")
+        raise ValueError(
+            "Native artifact production requires a clean source checkout:\n"
+            + status.stdout
+        )
     name = FILES[platform]
     atomic_write(output / name, data)
     metadata = {
