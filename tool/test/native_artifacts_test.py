@@ -97,7 +97,7 @@ class NativeArtifactsTest(unittest.TestCase):
         with patch.object(native.ctypes, "CDLL", return_value=library), \
                 patch.object(native.web, "source_commit", return_value=COMMIT), \
                 patch.object(native.subprocess, "run", return_value=MagicMock(stdout=" M source\n")):
-            with self.assertRaisesRegex(ValueError, "clean source"):
+            with self.assertRaisesRegex(ValueError, "clean source checkout:\n M source"):
                 native.collect(
                     self.package, self.root, "linux-x64",
                     self.inputs / native.FILES["linux-x64"], self.root / "output",

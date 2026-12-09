@@ -293,6 +293,10 @@ Linux x64 library on `intel-ubuntu-latest` for the Intel repository or
 against its generated bindings and records the source commit. The Linux
 artifact's glibc 2.35 compatibility must be verified separately on Ubuntu
 22.04; the runner's native checks do not establish that baseline.
+Native collection requires a clean checkout. Each native build job and the
+preparation job set `XDG_CONFIG_HOME` to an absolute directory under
+`RUNNER_TEMP` before invoking Flutter, keeping its configuration out of the
+source tree. A dirty-check failure lists the offending files.
 Preparation verifies those records, packages the native binaries and their
 checksums, and includes them in the Pub dry run. The same release job publishes
 a separate `dart_wellen-<version>-native.tar.gz` and JSON sidecar, immutable
