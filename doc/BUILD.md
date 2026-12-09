@@ -246,7 +246,14 @@ report. Rust tests remain a separate `make rust-test` validation gate.
 Dart2Wasm. It validates bridge initialization and representative waveform
 values from a tracked fixture. CI runs this in a dedicated hosted-Ubuntu job
 with an explicitly installed Chrome, using the generated bindings and WASM
-assets from the main build job.
+assets from the main build job. It also runs the viewer URL-strategy regression
+with Flutter's WebAssembly test runner. On Linux CI that Flutter test emits
+verbose browser-launch diagnostics and fails after five minutes if it hangs;
+local runs retain Flutter's normal output and timeout behavior.
+The browser workflows temporarily pin Chrome for Testing to 158.0.8127.107,
+the version used by the last passing Linux run. The same test hung after Chrome
+updated to 159; the exact cause remains unconfirmed. Revalidate the Flutter WASM
+test on Linux before advancing the pin in all three browser workflows.
 
 ---
 

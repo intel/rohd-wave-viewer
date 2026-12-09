@@ -75,4 +75,10 @@ done
 
 cd "$repo_root"
 echo 'Running viewer URL strategy regression with WebAssembly...'
-flutter test --platform chrome --wasm test/platform/url_strategy_web_test.dart
+if [[ "${CI:-}" == true && "$(uname -s)" == Linux ]]; then
+  echo 'CI: limiting the Flutter browser test to five minutes with verbose launch diagnostics.'
+  timeout --verbose --kill-after=15s 5m \
+    flutter test --verbose --platform chrome --wasm test/platform/url_strategy_web_test.dart
+else
+  flutter test --platform chrome --wasm test/platform/url_strategy_web_test.dart
+fi

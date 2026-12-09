@@ -803,10 +803,22 @@ void main() {
       expect(_signalBloc(tester).state.monitorSignalsList, isEmpty);
 
       await tester.tap(find.byTooltip('Load signal list'));
-      await _settleWithFileIo(tester);
+      await _settleWithFileIo(
+        tester,
+        until: () => find.text('Appended 2 signals').evaluate().isNotEmpty,
+      );
+      expect(find.text('Appended 2 signals'), findsOneWidget);
 
       final pageContext = tester.element(find.byType(WaveFormViewerPage));
       final signalBloc = _signalBloc(tester);
+      await _settleWithFileIo(
+        tester,
+        until: () =>
+            signalBloc.state.monitorSignalsList.length == restored.length &&
+            signalBloc.state.showInternalSignals &&
+            signalBloc.state.filterText == 'bin' &&
+            BlocProvider.of<WaveformModuleBloc>(pageContext).state.timePs == 20,
+      );
       expect(
         signalBloc.state.monitorSignalsList.map((w) => w.signalId),
         restored,
@@ -825,7 +837,6 @@ void main() {
         BlocProvider.of<WaveformModuleBloc>(pageContext).state.timePs,
         20,
       );
-      expect(find.text('Appended 2 signals'), findsOneWidget);
     });
 
     testWidgets('reports when a signal list matches no current signals', (
