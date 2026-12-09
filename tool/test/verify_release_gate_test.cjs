@@ -49,8 +49,6 @@ test('rejects non-main dispatch and invalid or unsafe options before API access'
     { context: { eventName: 'push', ref: 'refs/heads/main', sha: 'a'.repeat(40) } },
     { context: { eventName: 'workflow_dispatch', ref: 'refs/heads/feature', sha: 'a'.repeat(40) } },
     { context: { eventName: 'workflow_dispatch', ref: 'refs/heads/main', sha: 'invalid' } },
-    { replaceAssets: true, publishBundle: false },
-    { packageName: 'rohd_wave_viewer', publishBundle: true },
     { packageName: 'unknown' },
     { replaceAssets: 'false' },
   ]) {
@@ -59,6 +57,20 @@ test('rejects non-main dispatch and invalid or unsafe options before API access'
     await assert.rejects(verify(f.options));
     assert.deepEqual(f.calls, []);
   }
+});
+
+test('explains incompatible publication options and accepts build-only viewer selection', async () => {
+  const f = fixture();
+  f.options.publishBundle = false;
+  f.options.replaceAssets = true;
+  await assert.rejects(verify(f.options), /replace_assets_test_only requires publish_bundle/);
+  f.options.replaceAssets = false;
+  f.options.packageName = 'rohd_wave_viewer';
+  await verify(f.options);
+  f.options.publishBundle = true;
+  await assert.rejects(verify(f.options), /select dart_wellen or both/);
+  f.options.packageName = 'both';
+  await verify(f.options);
 });
 
 test('propagates General lookup errors and accepts explicit test-only publication', async () => {

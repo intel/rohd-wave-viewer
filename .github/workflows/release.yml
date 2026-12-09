@@ -23,12 +23,12 @@ on:
         type: boolean
         default: false
       publish_bundle:
-        description: Publish the verified versioned dart_wellen bridge bundle to GitHub Releases
+        description: Publish dart_wellen bridge assets to GitHub Releases (requires dart_wellen or both)
         required: true
         type: boolean
         default: false
       replace_assets_test_only:
-        description: TEST ONLY before pub.dev publication - replace differing public release assets
+        description: TEST ONLY before pub.dev publication - replace public assets (requires publish_bundle)
         required: true
         type: boolean
         default: false
@@ -141,6 +141,9 @@ jobs:
     timeout-minutes: 120
     runs-on: ${{ github.repository_owner == 'intel' && 'intel-ubuntu-latest' || 'ubuntu-latest' }}
     steps:
+      - name: Keep Flutter configuration outside the checkout
+        run: echo "XDG_CONFIG_HOME=${RUNNER_TEMP}/flutter-config" >> "$GITHUB_ENV"
+
       - name: Checkout complete source history
         uses: actions/checkout@v5
         with:

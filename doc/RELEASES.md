@@ -73,6 +73,14 @@ packages, Pages, Linux archives, or VSIX packages. The separate
 `replace_assets_test_only` option also defaults to off and requires
 `publish_bundle`.
 
+For an asset-only build, leave both publication options off. To publish the
+bridge assets to GitHub for testing, select `dart_wellen` and enable
+`publish_bundle`; enable `replace_assets_test_only` only when replacement is
+necessary and the precautions below are met. Selecting `rohd_wave_viewer`
+alone cannot publish bridge assets; select `both` to check both packages, but
+the viewer's hosted `dart_wellen` dependency must already be available.
+These options do not publish either package to a local Pub server.
+
 The no-argument default prepares only `dart_wellen`. This avoids implying that
 the root package is release-ready before its first hosted dependency exists.
 After `dart_wellen` is published, select `rohd_wave_viewer` explicitly.
