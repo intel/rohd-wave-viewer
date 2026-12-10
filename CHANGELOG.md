@@ -1,14 +1,11 @@
 # Changelog
 
-## 0.1.5
-
-- Require `dart_wellen` 0.1.4 for packaged native bridges.
-- Share the host-native artifact collection command between local builds and CI.
-
 ## 0.1.4
 
 - Update the VS Code extension's `minimatch` override to 11.0.8.
 - Add macOS desktop builds, a bundled native bridge, and Apple Silicon and Intel CI coverage.
+- Require `dart_wellen` 0.1.4 for packaged native bridges.
+- Share the host-native artifact collection command between local builds and CI.
 
 ## 0.1.3
 
