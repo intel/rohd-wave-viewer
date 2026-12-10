@@ -2,7 +2,7 @@ name: rohd_wave_viewer
 description: "Flutter waveform viewer for inspecting VCD, FST, and GHW files in standalone apps, browsers, and Visual Studio Code."
 homepage: https://intel.github.io/rohd-website/
 repository: https://github.com/intel/rohd-wave-viewer
-version: 0.1.4
+version: 0.1.5
 issue_tracker: https://github.com/intel/rohd-wave-viewer/issues
 topics:
   - waveform
@@ -22,7 +22,7 @@ dependencies:
   bloc: ^9.0.0
   # Font assets referenced by material_ui through cupertino_ui.
   cupertino_icons: '>=1.0.9 <3.0.0'
-  dart_wellen: ^0.1.4
+  dart_wellen: ^0.1.5
   devtools_app_shared: ^0.5.0
   equatable: '>=2.0.5 <4.0.0'
   ffi: ^2.1.0

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.5
+
+- Publish matching Linux x64 and macOS arm64/x64 native bridge artifacts under
+  version 0.1.5.
+
 ## 0.1.4
 
 - Distribute matching Linux x64 and macOS arm64/x64 native bridges for
