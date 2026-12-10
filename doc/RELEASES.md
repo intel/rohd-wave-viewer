@@ -231,7 +231,7 @@ After producing a validated bridge release set, prepare its consumer package:
 
 ```bash
 make consumer-artifacts \
-   BRIDGE_RELEASE_URL=https://github.com/intel/rohd-wave-viewer/releases/download/dart-wellen-0.1.4/dart_wellen-0.1.4-web.tar.gz
+   BRIDGE_RELEASE_URL=https://github.com/intel/rohd-wave-viewer/releases/download/dart-wellen-0.1.5/dart_wellen-0.1.5-web.tar.gz
 ```
 
 Use the selected package's version in the URL; it is not the bridge version.
